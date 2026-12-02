@@ -5,12 +5,6 @@ interface DraftInput {
     state: {
         getSnapshot(): {
             draft: string;
-            draftRev?: number;
-            phase: string;
-            occurrences?: readonly {
-                source: string;
-                ref: string;
-            }[];
         };
     };
     setDraft(text: string): void;
@@ -18,11 +12,12 @@ interface DraftInput {
     notify?(level: 'info' | 'error', text: string): void;
     insertQuote?(text: string): boolean;
 }
-/** 只接管会话正文选区；非模态 popover 不抢选区，顶层避免滚动裁切。 */
+/** 正文选区浮层不抢选区；划词和快捷键旁问共用 Modal。 */
 export declare function SelectionAsk(props: {
     store: BubbleStore;
     sessionId: string;
     t: BtwTranslate;
     input?: DraftInput;
+    registerShortcutOpen?: (sessionId: string, open: () => void) => () => void;
 }): React.JSX.Element;
 export {};

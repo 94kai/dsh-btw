@@ -1,15 +1,25 @@
 import React from 'react';
-import type { Bubble, BubbleStore } from './bubbles';
+import { type Bubble, type BubbleStore } from './bubbles';
 import type { BtwTranslate } from '../locales';
-export declare function BubbleView({ item, close, t, collapsed, onToggleCollapse }: {
+type InsertTranscript = (text: string) => void;
+type FollowUp = (question: string) => Promise<unknown>;
+type DraftStore = Pick<BubbleStore, 'getDraft' | 'setDraft'>;
+export declare function BubbleView({ item, close, stop, t, collapsed, onToggleCollapse, onFollowUp, onInsert, drafts }: {
     item: Bubble;
     close: () => void;
+    stop?: () => void;
     t: BtwTranslate;
     collapsed: boolean;
     onToggleCollapse: () => void;
+    onFollowUp?: FollowUp;
+    onInsert?: InsertTranscript;
+    drafts?: DraftStore;
 }): React.JSX.Element;
-export declare function BubbleDock({ store, sessionId, t }: {
+export declare function BubbleDock({ store, sessionId, t, onInsert, allowFollowUp }: {
     store: BubbleStore;
     sessionId: string;
     t: BtwTranslate;
+    onInsert?: InsertTranscript;
+    allowFollowUp?: boolean;
 }): React.JSX.Element | null;
+export {};

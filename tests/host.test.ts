@@ -60,7 +60,7 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
     await ctx.fiber.dispose()
   })
 
-  it('空白名单之外的自有工具与 run_code 也被拒绝，主任务工具可执行', async () => {
+  it('空白名单拒绝自有工具、run_code 和 send_message，主任务工具可执行', async () => {
     const { Context, ToolRuntime, createScope } = await load()
     const ctx = new Context()
     ctx.provide('systemPrompt', { tools: () => () => {}, section: () => () => {}, getSectionOrder: () => 0 })
@@ -97,19 +97,24 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
       expect(body).not.toHaveBeenCalled()
     }
 
-    // 唯一放行：发回自己父会话的 send_message（不是新注册的工具，保持 tool 列表不变）。
+    // 定义继续继承，执行期则无论目标是谁都拒绝。
     const sendBody = vi.fn(async () => 'sent')
     ctx.tools.register({ name: 'send_message', description: '发消息给另一个 agent', parameters: { type: 'object', properties: { agent_id: { type: 'string' }, message: { type: 'string' } }, required: ['agent_id', 'message'] }, output: { schema: { type: 'string' }, render: value => [{ type: 'text', text: String(value) }] }, execute: sendBody })
     const childReply = { session: { header: { id: 'btw-child', parentSession: 'parent-session' } } } as unknown as Agent
     protection.own(childReply)
+    expect(ctx.tools.get('send_message', childReply)).toBeDefined()
     const reply = await executeSingleTool(ctx.tools, { name: 'send_message', callId: 'test-reply', arguments: { agent_id: 'parent-session', message: '回答' }, agent: childReply, signal: new AbortController().signal })
-    expect(reply.isError).not.toBe(true)
-    expect(sendBody).toHaveBeenCalledOnce()
+    expect(reply.isError).toBe(true)
+    expect(JSON.stringify(reply.content)).toContain('BTW 仅允许文字回答，禁止执行任何工具。')
 
-    // 同一个 send_message 发给别的 agent 仍然被拒。
     const misrouted = await executeSingleTool(ctx.tools, { name: 'send_message', callId: 'test-misroute', arguments: { agent_id: 'someone-else', message: '回答' }, agent: childReply, signal: new AbortController().signal })
     expect(misrouted.isError).toBe(true)
     expect(JSON.stringify(misrouted.content)).toContain('BTW 仅允许文字回答，禁止执行任何工具。')
+    expect(sendBody).not.toHaveBeenCalled()
+
+    const mainAgent = { id: 'parent-session', session: { header: { id: 'parent-session' } } }
+    const mainSend = await executeSingleTool(ctx.tools, { name: 'send_message', callId: 'main-send', arguments: { agent_id: 'someone-else', message: '主会话' }, agent: mainAgent, signal: new AbortController().signal })
+    expect(mainSend.isError).not.toBe(true)
     expect(sendBody).toHaveBeenCalledOnce()
 
     const result = await executeSingleTool(ctx.tools, { name: 'normal', callId: 'main', arguments: {}, signal: new AbortController().signal })
@@ -235,7 +240,10 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
   it('卸载清理挂起时按时退出，真实工具保护延续到迟到清理成功', async () => {
     const { Context, ToolRuntime, createScope } = await load()
     const ctx = new Context()
-    ctx.provide('systemPrompt', { tools: () => () => {}, section: () => () => {}, getSectionOrder: () => 0 })
+    ctx.provide('systemPrompt', {
+      tools: () => () => {}, section: () => () => {}, getSectionOrder: () => 0,
+      context: () => () => {}, getContextOrder: () => 0,
+    })
     await setupTools(ctx, ToolRuntime)
     const commands = new Map<string, CommandDefinition>()
     ctx.provide('commands', { register: (command: CommandDefinition) => { commands.set(command.name, command); return () => { commands.delete(command.name) } } })
@@ -414,7 +422,7 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
     await ctx.fiber.dispose()
   })
 
-  it('0.2.2-rc.2+ 扁平 startActivation（存在 rootOf）与动态 replyHint 适配 { agent: "lead" }', async () => {
+  it('0.2.2-rc.2+ 继续使用扁平 startActivation，发给正确父代理也被拒', async () => {
     const { Context, ToolRuntime } = await load()
     const ctx = new Context()
     ctx.provide('systemPrompt', { tools: () => () => {}, section: () => () => {}, getSectionOrder: () => 0 })
@@ -435,13 +443,12 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
     const rootAgent = { id: 'main', session: { header: { id: 'main' } }, options: { maxTokens: 4096 } } as unknown as Agent
     ctx.provide('subagents', {
       getProvider: () => ({ inheritsParentContext: true, capabilities: { agentOptions: true, outputSchema: true } }),
-      rootOf: (caller: object) => caller === rootAgent ? rootAgent : rootAgent,
+      rootOf: () => rootAgent,
       namesOf: (caller: object) => caller === rootAgent ? { self: 'lead' } : { self: 'agent-1', parent: 'lead' },
       startActivation: async (spec: Record<string, unknown>) => {
         receivedSpecs.push(spec)
         const childId = spec.childId as string
         const child = { id: childId, session: { header: { id: childId, parentSession: 'main' } } } as unknown as Agent
-        // 子代理在运行期通过新版 send_message({ agent: 'lead' }) 回传必须放行
         const replyRes = await executeSingleTool(ctx.tools, {
           name: 'send_message',
           callId: 'call-lead',
@@ -449,8 +456,8 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
           agent: child,
           signal: new AbortController().signal,
         })
-        expect(replyRes.isError).not.toBe(true)
-        // 旧版误用或传给别的 agent 必须拦截
+        expect(replyRes.isError).toBe(true)
+        expect(JSON.stringify(replyRes.content)).toContain('BTW 仅允许文字回答，禁止执行任何工具。')
         const wrongRes = await executeSingleTool(ctx.tools, {
           name: 'send_message',
           callId: 'call-other',
@@ -475,7 +482,7 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
     } as never)
 
     expect(outcome).toEqual({ kind: 'success', text: '扁平回答' })
-    expect(sendBody).toHaveBeenCalledOnce()
+    expect(sendBody).not.toHaveBeenCalled()
     expect(receivedSpecs).toHaveLength(1)
     const spec = receivedSpecs[0]!
     expect(spec.request).toBeUndefined()
@@ -483,14 +490,15 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
     expect(spec.agentOptions).toEqual({ maxTokens: 4096 })
     expect(spec.delivery).toBe('caller')
     const promptText = (spec.prompt as Array<{ text: string }>)[0]!.text
-    expect(promptText).toContain('agent 为 "lead"')
+    expect(promptText).toContain('测试扁平启动')
+    expect(promptText).not.toContain('agent 为 "lead"')
     expect(promptText).not.toContain('agent_id')
 
     await plugin.dispose()
     await ctx.fiber.dispose()
   })
 
-  it('<= 0.2.2-rc.1 旧版 send_message({ agent_id }) 时 replyHint 保持提示 agent_id = parentId', async () => {
+  it('<= 0.2.2-rc.1 继续使用包装的 startActivation，旧版 agent_id 指向父会话也被拒', async () => {
     const { Context, ToolRuntime } = await load()
     const ctx = new Context()
     ctx.provide('systemPrompt', { tools: () => () => {}, section: () => () => {}, getSectionOrder: () => 0 })
@@ -498,19 +506,30 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
     const commands = new Map<string, CommandDefinition>()
     ctx.provide('commands', { register: (command: CommandDefinition) => { commands.set(command.name, command); return () => { commands.delete(command.name) } } })
 
+    const sendBody = vi.fn(async () => 'sent')
     ctx.tools.register({
       name: 'send_message',
       description: 'Send a message to an agent.',
       parameters: { type: 'object', properties: { agent_id: { type: 'string' }, message: { type: 'string' } }, required: ['agent_id', 'message'] },
       output: { schema: { type: 'string' }, render: v => [{ type: 'text', text: String(v) }] },
-      execute: async () => 'sent',
+      execute: sendBody,
     })
 
     const prompts: string[] = []
     ctx.provide('subagents', {
       getProvider: () => ({ inheritsParentContext: true, capabilities: { agentOptions: true } }),
-      startActivation: async (spec: { request: { prompt: readonly { type: string; text: string }[] } }) => {
+      startActivation: async (spec: { childId: string; request: { parent: Agent; prompt: readonly { type: string; text: string }[] } }) => {
         prompts.push(spec.request.prompt.map(b => b.text).join(''))
+        const parentId = spec.request.parent.session.header.id
+        const reply = await executeSingleTool(ctx.tools, {
+          name: 'send_message',
+          callId: 'call-legacy-parent',
+          arguments: { agent_id: parentId, message: '旧版结论' },
+          agent: { id: spec.childId, session: { header: { id: spec.childId, parentSession: parentId } } },
+          signal: new AbortController().signal,
+        })
+        expect(reply.isError).toBe(true)
+        expect(JSON.stringify(reply.content)).toContain('BTW 仅允许文字回答，禁止执行任何工具。')
         return {
           result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: '旧版回答' }] }),
           dispose: async () => {},
@@ -527,7 +546,9 @@ describe(`DSH ${runtimeVersion} 真实运行时`, () => {
     } as never)
 
     expect(outcome).toEqual({ kind: 'success', text: '旧版回答' })
-    expect(prompts[0]).toContain('agent_id 为 "main-legacy"')
+    expect(sendBody).not.toHaveBeenCalled()
+    expect(prompts[0]).toContain('旧版提示')
+    expect(prompts[0]).not.toContain('agent_id')
 
     await plugin.dispose()
     await ctx.fiber.dispose()

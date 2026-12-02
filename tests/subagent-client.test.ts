@@ -6,18 +6,20 @@ import { runInThisContext } from 'node:vm'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as clientPlugin from '../src/client/index'
 import type { BubbleStore } from '../src/client/bubbles'
+import { loadCompletedBubbles, saveCompletedBubbles } from '../src/client/bubble-cache'
+import { BTW_SHORTCUT_ID, createShortcutTargets, registerBtwShortcut, type ShortcutRegistry } from '../src/client/shortcut'
 import { translate } from '../src/locales'
 import { hostLocaleRuntime } from './host-client-fixtures'
 
 const tick = () => new Promise<void>(resolve => setImmediate(resolve))
 afterEach(() => vi.unstubAllGlobals())
 
-type SessionHint = { sessionId: string; subagent?: object | null }
-type DockProps = { session: SessionHint; t: ReturnType<typeof translate> }
+type SessionHint = { sessionId: string; subagent?: object | null; removed?: boolean }
+type DockProps = { session: SessionHint; t: ReturnType<typeof translate>; useAccess(action: string): boolean }
 type Dock = (props: DockProps) => React.ReactElement<{ children: React.ReactNode }>
 
 /** 只替换传输响应；使用真实 Cordis、客户端入口和气泡状态。 */
-async function setup() {
+async function setup(sessionStorage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>) {
   const ctx = new Context()
   const execute = vi.fn(async (_session: string, _line: string, _attachments: unknown[], _signal?: AbortSignal): Promise<unknown> => ({ ok: true, value: { result: { kind: 'success', text: '回答' } } }))
   const commands = {
@@ -36,18 +38,29 @@ async function setup() {
   const loader = { load: (entry: { factory: (require: typeof fallback) => typeof clientPlugin }) => {
     implementation = entry.factory(safeRequire)
   } }
-  vi.stubGlobal('window', { localStorage: { getItem: () => null, setItem: () => {} }, __ModuleLoader__: loader })
+  vi.stubGlobal('window', { sessionStorage, localStorage: { getItem: () => null, setItem: () => {} }, __ModuleLoader__: loader })
   vi.stubGlobal('document', {
     createElement: () => ({ dataset: {}, remove: () => {} }),
     head: { append: () => {} },
   })
   ctx.provide('sessions', {
     scope: () => ctx,
+    binding: (sessionId: string) => ({ sessionId }),
     subagentAddress: (id: string) => addresses.has(id) ? { childSessionId: id } : undefined,
     list: { getSnapshot: () => ({ byId: rows }) },
   })
-  ctx.provide('conversation', { input: { for: () => ({}) } })
+  const append = vi.fn(() => 'applied'), focus = vi.fn()
+  ctx.provide('conversation', { input: {
+    for: () => ({ state: { getSnapshot: () => ({ phase: 'plain', draft: 'already editing' }) }, focus }),
+    requestDraftInitialization: append,
+  } })
   ctx.provide('commandUi', commands)
+  const navigation = { key: undefined as string | undefined, activePanelId: null as string | null }
+  const releaseShortcut = vi.fn()
+  const registerShortcut = vi.fn<ShortcutRegistry['register']>(() => releaseShortcut)
+  ctx.provide('shortcuts', { register: registerShortcut })
+  ctx.provide('layout', { panelInfo: { getSnapshot: () => ({ activePanelId: navigation.activePanelId }) } })
+  ctx.provide('uiSession', { adapter: { current: { getSnapshot: () => ({ key: navigation.key }) } } })
   const commandViews = new Map<string, () => unknown>()
   ctx.provide('slots', {
     inject: (_name: string, register: () => void) => { register(); return () => {} },
@@ -74,11 +87,168 @@ async function setup() {
     await ctx.fiber.dispose()
     throw error
   }
-  const children = (session: SessionHint) => React.Children.toArray(dock({ session, t: translate() }).props.children)
-    .filter((node): node is React.ReactElement<{ store: BubbleStore }> => React.isValidElement(node))
-  const store = () => children({ sessionId: 'main', subagent: null }).find(node => typeof node.type === 'function' && node.type.name === 'BubbleDock')!.props.store
-  return { ctx, commands, execute, addresses, rows, children, store, commandViews }
+  const children = (session: SessionHint, access = false) => React.Children.toArray(dock({
+    session, t: translate(), useAccess: action => access && action === 'commands/execute',
+  }).props.children).filter((node): node is React.ReactElement<{
+    store: BubbleStore; onInsert?: (answer: string) => void; registerShortcutOpen?: (sessionId: string, open: () => void) => () => void
+  }> => React.isValidElement(node))
+  const bubbleDock = (session: SessionHint) => children(session).find(node => typeof node.type === 'function' && node.type.name === 'BubbleDock')!.props
+  const store = () => bubbleDock({ sessionId: 'main', subagent: null }).store
+  return { ctx, commands, execute, addresses, rows, children, store, commandViews, bubbleDock, append, focus, navigation, registerShortcut, releaseShortcut }
 }
+
+it('注册宿主 BTW 快捷键，只打开当前可操作的主会话输入，导航或卸载后旧目标失效', async () => {
+  const h = await setup()
+  try {
+    const cmd = h.registerShortcut.mock.calls[0]?.[0]
+    expect(cmd).toMatchObject({ id: BTW_SHORTCUT_ID, defaults: { 'web:macos': { code: 'KeyY', modifiers: ['primary', 'alt'] } } })
+    const page = { region: 'page', modal: null } as const
+    const opener = (session: SessionHint, access: boolean) => h.children(session, access)[0]?.props.registerShortcutOpen
+    expect(opener({ sessionId: 'readonly' }, false)).toBeUndefined()
+    expect(opener({ sessionId: 'removed', removed: true }, true)).toBeUndefined()
+    expect(opener({ sessionId: 'child', subagent: {} }, true)).toBeUndefined()
+    const openA = vi.fn(), openB = vi.fn()
+    const offA = opener({ sessionId: 'A' }, true)!('A', openA)
+    const offB = opener({ sessionId: 'B' }, true)!('B', openB)
+    expect(cmd!.resolve(page).status).toBe('pass')
+    h.navigation.key = 'A'
+    expect(cmd!.resolve({ region: 'editable', modal: 'settings' }).status).toBe('pass')
+    expect(cmd!.resolve({ region: 'terminal', modal: null }).status).toBe('pass')
+    expect(cmd!.resolve({ ...page, source: 'iframe' }).status).toBe('pass')
+    h.navigation.activePanelId = 'settings'
+    expect(cmd!.resolve(page).status).toBe('pass')
+    h.navigation.activePanelId = null
+    const stale = cmd!.resolve(page)
+    expect(stale.status).toBe('handled')
+    h.navigation.key = 'B'
+    if (stale.status === 'handled') stale.run()
+    const target = cmd!.resolve({ region: 'editable', modal: null })
+    expect(target.status).toBe('handled')
+    if (target.status === 'handled') target.run()
+    expect(openA).not.toHaveBeenCalled()
+    expect(openB).toHaveBeenCalledOnce()
+    const duplicate = opener({ sessionId: 'B' }, true)!('B', vi.fn())
+    expect(cmd!.resolve(page).status).toBe('pass')
+    duplicate()
+    offB(); offA()
+    expect(cmd!.resolve(page).status).toBe('pass')
+    expect(h.append).not.toHaveBeenCalled()
+    expect(h.execute).not.toHaveBeenCalled()
+  } finally { await h.ctx.fiber.dispose() }
+  expect(h.releaseShortcut).toHaveBeenCalledOnce()
+})
+
+it('默认组合被宿主拒绝时保留可自定义的无绑定旁问动作', () => {
+  const dispose = vi.fn()
+  const register = vi.fn<ShortcutRegistry['register']>().mockImplementationOnce(() => { throw new Error('conflict') }).mockReturnValueOnce(dispose)
+  const release = registerBtwShortcut({ register }, translate(), () => undefined, createShortcutTargets())
+  expect(register).toHaveBeenCalledTimes(2)
+  expect(register.mock.calls[1]?.[0]).toMatchObject({ id: BTW_SHORTCUT_ID, defaults: {} })
+  release()
+  expect(dispose).toHaveBeenCalledOnce()
+})
+
+it('每个贴回入口只追加到自己的主草稿，绝不调用消息发送或 BTW 后端', async () => {
+  const h = await setup()
+  try {
+    const a = h.bubbleDock({ sessionId: 'session-A' }), b = h.bubbleDock({ sessionId: 'session-B' })
+    const text = 'line one\n\n**two**'
+    b.onInsert!(text); a.onInsert!('older answer')
+    expect(h.append.mock.calls).toEqual([
+      [{ sessionId: 'session-B' }, { prompt: `\n${text}`, whenDraftExists: 'append' }],
+      [{ sessionId: 'session-A' }, { prompt: '\nolder answer', whenDraftExists: 'append' }],
+    ])
+    expect(h.focus).toHaveBeenCalledTimes(2)
+    expect(h.execute).not.toHaveBeenCalled()
+    expect(h.bubbleDock({ sessionId: 'child', subagent: {} }).onInsert).toBeUndefined()
+  } finally { await h.ctx.fiber.dispose() }
+})
+
+function makeTabStorage() {
+  const values = new Map<string, string>()
+  const tab = {
+    getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, text: string) => { values.set(key, text) },
+    removeItem: (key: string) => { values.delete(key) },
+  }
+  return { tab, values }
+}
+
+it('同会话两标签各自重载自己的线程，用新请求 id 续聊、不重传历史，关窗只删自己的缓存', async () => {
+  const tabs = [makeTabStorage(), makeTabStorage()]
+  const ids: string[] = []
+  for (const { tab } of tabs) {
+    const h = await setup(tab)
+    try {
+      expect(h.store().getSnapshot()).toEqual([])
+      const id = await h.store().ask('main', 'what?', 'ref')
+      ids.push(id)
+      await tick()
+      const first = JSON.parse(h.execute.mock.calls[0]![1].slice('/btw-run '.length))
+      expect(first).toEqual({ id, threadId: id, question: 'what?', reference: 'ref', locale: 'en' })
+    } finally { await h.ctx.fiber.dispose() }
+  }
+  expect(new Set(ids).size).toBe(tabs.length)
+  for (const [i, { tab, values }] of tabs.entries()) {
+    const h = await setup(tab)
+    const id = ids[i]!
+    try {
+      expect(h.execute).not.toHaveBeenCalled()
+      expect(h.store().getSnapshot()).toMatchObject([{ id, nativeThread: true, answer: '回答' }])
+      await h.store().followUp(id, 'why?')
+      await tick()
+      const request = JSON.parse(h.execute.mock.calls[0]![1].slice('/btw-run '.length))
+      expect(request).toEqual({ id: expect.any(String), threadId: id, resume: true, question: 'why?', reference: 'ref', locale: 'en' })
+      expect(ids).not.toContain(request.id)
+      await h.store().close(id)
+      expect(h.execute.mock.calls[1]).toEqual(['main', `/btw-close ${request.id}`, [], undefined])
+      expect(values.size).toBe(0)
+    } finally { await h.ctx.fiber.dispose() }
+  }
+})
+
+it('旧版标签页缓存仍可见；首次追问带历史补种，成功后只传线程标识续聊', async () => {
+  const { tab } = makeTabStorage()
+  const id = 'legacy-bubble'
+  const saved = { question: 'what?', answer: 'legacy answer' }
+  saveCompletedBubbles(tab, [{ id, sessionId: 'main', ...saved, phase: 'done' }])
+  const h = await setup(tab)
+  try {
+    const store = h.store()
+    expect(h.execute).not.toHaveBeenCalled()
+    expect(store.getSnapshot()).toMatchObject([{ id, ...saved, phase: 'done' }])
+    await store.followUp(id, 'why?')
+    await tick()
+    const initial = JSON.parse(h.execute.mock.calls[0]![1].slice('/btw-run '.length))
+    expect(initial).toEqual({ id: expect.any(String), threadId: id, question: 'why?', history: [saved], locale: 'en' })
+    expect(initial.id).not.toBe(id)
+    await store.followUp(id, 'and then?')
+    expect(h.execute.mock.calls[1]).toEqual(['main', `/btw-close ${initial.id}`, [], undefined])
+    const next = JSON.parse(h.execute.mock.calls[2]![1].slice('/btw-run '.length))
+    expect(next).toEqual({ id: expect.any(String), threadId: id, resume: true, question: 'and then?', locale: 'en' })
+    expect(next.id).not.toBe(initial.id)
+  } finally { await h.ctx.fiber.dispose() }
+})
+
+it('原生线程不可恢复时保留已完成问答和续聊标记，不降级重发历史', async () => {
+  const { tab } = makeTabStorage()
+  const saved = { id: 'native-bubble', sessionId: 'main', phase: 'done', nativeThread: true, question: 'first?', answer: 'completed answer' } as const
+  saveCompletedBubbles(tab, [saved])
+  const h = await setup(tab)
+  try {
+    const error = translate('en')('error.threadUnavailable')
+    h.execute.mockResolvedValue({ ok: true, value: { result: { kind: 'error', text: error } } })
+    const store = h.store()
+    await store.followUp(saved.id, 'why?')
+    await tick()
+    expect(h.execute).toHaveBeenCalledTimes(1)
+    const request = JSON.parse(h.execute.mock.calls[0]![1].slice('/btw-run '.length))
+    expect(request).toEqual({ id: expect.any(String), threadId: saved.id, resume: true, question: 'why?', locale: 'en' })
+    expect(store.getSnapshot()).toMatchObject([{
+      id: saved.id, phase: 'error', error, nativeThread: true, history: [{ question: saved.question, answer: saved.answer }],
+    }])
+    expect(loadCompletedBubbles(tab)).toMatchObject([saved])
+  } finally { await h.ctx.fiber.dispose() }
+})
 
 it('子代理不显示旁问候选或认领命令，普通分叉会话仍可用', async () => {
   const h = await setup()
@@ -278,8 +448,45 @@ it('长耗时旁问断线恢复：execute 发生 Failed to fetch 时通过 query
     const item = store.getSnapshot().find(b => b.id === id)
     expect(item?.phase).toBe('done')
     expect(item?.answer).toBe('长耗时旁问最终答案')
+    expect(item?.nativeThread).toBe(true)
     expect(item?.error).toBeUndefined()
   } finally { await h.ctx.fiber.dispose() }
+})
+
+it('第二轮断线时 HTTP、后备 query 和关闭都使用第二轮 id，不复用稳定的窗口 id', async () => {
+  const h = await setup()
+  try {
+    const ok = (text: string) => ({ ok: true, value: { result: { kind: 'success', text } } })
+    h.execute.mockResolvedValueOnce(ok('首答'))
+      .mockResolvedValueOnce(ok('')) // 启动第二轮前，先确认第一轮资源已清理。
+      .mockResolvedValueOnce({ ok: false, error: { code: 'network-error', message: 'Failed to fetch' } })
+      .mockResolvedValueOnce(ok(JSON.stringify({ state: 'done', result: { kind: 'success', text: '恢复的追问回答' } })))
+      .mockResolvedValue(ok(''))
+    const http = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 404 }))
+    window.fetch = http
+    const store = h.store()
+    const id = await store.ask('main', '首问', '原始引用')
+    await tick()
+    vi.useFakeTimers()
+    await store.followUp(id, '追问')
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    expect(h.execute.mock.calls[1]).toEqual(['main', `/btw-close ${id}`, [], undefined])
+    const [, line, , signal] = h.execute.mock.calls[2]!
+    expect(line).toMatch(/^\/btw-run /)
+    const payload = JSON.parse(line.slice('/btw-run '.length))
+    expect(payload).toEqual({ id: expect.any(String), threadId: id, resume: true, question: '追问', reference: '原始引用', locale: 'en' })
+    expect(payload.id).not.toBe(id)
+    expect(http).toHaveBeenCalledTimes(1)
+    const [path, options] = http.mock.calls[0]!
+    const url = new URL(String(path), 'https://test.invalid')
+    expect(Object.fromEntries(url.searchParams)).toEqual({ session: 'main', id: payload.id })
+    expect(options?.signal).toBe(signal)
+    expect(h.execute.mock.calls[3]).toEqual(['main', `/btw-query ${payload.id}`, [], signal])
+    expect(store.getSnapshot()).toMatchObject([{ id, phase: 'done', question: '追问', answer: '恢复的追问回答', history: [{ question: '首问', answer: '首答' }] }])
+    await store.close(id)
+    expect(h.execute.mock.calls.slice(4)).toEqual([['main', `/btw-close ${payload.id}`, [], undefined]])
+  } finally { vi.useRealTimers(); await h.ctx.fiber.dispose() }
 })
 
 it('长耗时旁问轮询期间用户关闭气泡，立即停止轮询并触发关闭命令', async () => {

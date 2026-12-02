@@ -178,7 +178,9 @@ it('没配置过提示词时输入框预填内置文案，而不是空白', asyn
   await act(async () => root.render(React.createElement(BtwSettingsCard, { t: t as never, scope })))
   const prompt = container.querySelector('.btw-settings-prompt') as HTMLTextAreaElement
   expect(prompt.value).toBe(t('agent.promptPrefix'))
-  expect(prompt.value.length).toBeGreaterThan(100)
+  expect(prompt.value.trim()).not.toBe('')
+  // 固定旁问边界与权限由宿主端独立提供，不应变成可编辑文本的一部分。
+  expect(prompt.value).not.toContain(t('agent.bubblePolicy'))
   // 白名单没有「内置值」可预填，没配置过就还是空的。
   expect((container.querySelectorAll('textarea')[0] as HTMLTextAreaElement).value).toBe('')
 })

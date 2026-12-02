@@ -1,58 +1,12 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { QuoteStore, formatQuotesWithDraft, jumpToQuote } from '../src/client/quotes'
-import { captureSelectionDetails } from '../src/client/selection'
 import { translate } from '../src/locales'
 
 beforeEach(() => {
   document.body.replaceChildren()
   window.getSelection()?.removeAllRanges()
   window.HTMLElement.prototype.scrollIntoView = vi.fn()
-})
-
-describe('captureSelectionDetails 提取选区与出处元数据', () => {
-
-  function fixture() {
-    document.body.innerHTML = `
-      <div data-conversation-scroll>
-        <div data-chat-flow-kind="user"><p>用户提问第1轮</p></div>
-        <div data-chat-flow-kind="assistant-step"><p>助手思考过程</p></div>
-        <div data-chat-flow-kind="assistant-step"><p>助手回复正文第1轮</p></div>
-        <div data-chat-flow-kind="user"><p>用户提问第2轮</p></div>
-        <div data-chat-flow-kind="assistant-step"><p>助手回复第2轮</p></div>
-      </div>
-    `
-    const scope = document.body.firstElementChild as HTMLElement
-    return { scope }
-  }
-
-  it('准确识别 assistant 角色与合并连续 step 后的轮次序号', () => {
-    const { scope } = fixture()
-    const pAssistant = scope.querySelectorAll('p')[2]! // 助手回复正文第1轮
-    const range = document.createRange()
-    range.selectNodeContents(pAssistant)
-    window.getSelection()!.addRange(range)
-
-    const details = captureSelectionDetails(scope, pAssistant)
-    expect(details).toBeDefined()
-    expect(details?.text).toBe('助手回复正文第1轮')
-    expect(details?.role).toBe('assistant')
-    expect(details?.turnIndex).toBe(1)
-  })
-
-  it('准确识别 user 角色与第2轮序号', () => {
-    const { scope } = fixture()
-    const pUser = scope.querySelectorAll('p')[3]! // 用户提问第2轮
-    const range = document.createRange()
-    range.selectNodeContents(pUser)
-    window.getSelection()!.addRange(range)
-
-    const details = captureSelectionDetails(scope, pUser)
-    expect(details).toBeDefined()
-    expect(details?.text).toBe('用户提问第2轮')
-    expect(details?.role).toBe('user')
-    expect(details?.turnIndex).toBe(2)
-  })
 })
 
 describe('QuoteStore 引用生命周期与多会话隔离', () => {

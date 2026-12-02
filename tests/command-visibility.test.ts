@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { expect, it, vi } from 'vitest'
 import { apply } from '../src/index'
+import { translate } from '../src/locales'
 import { CLOSE_COMMAND, RUN_COMMAND } from '../src/shared'
 
 const runtimeRoot = process.env.DSH_RUNTIME_ROOT ?? fileURLToPath(new URL('../node_modules', import.meta.url))
@@ -65,7 +66,7 @@ it.each(runtimeRoots)('真实 RPC 目录隐藏内部命令且执行与卸载正�
     expect(ctx.commands.list(agent).map(item => item.name)).toEqual(['btw', 'other'])
     const listed = await listRemote() as { name: string; description: string }[]
     expect(listed.map(item => item.name)).toEqual(['btw', 'other'])
-    expect(listed.find(item => item.name === 'btw')?.description).toBe('根据当前上下文回答，不执行工具')
+    expect(listed.find(item => item.name === 'btw')?.description).toBe(translate()('command.description'))
     for (const line of [`/${RUN_COMMAND} ${JSON.stringify({ id: 'request01', question: '你好' })}`, `/${CLOSE_COMMAND} request01`]) {
       expect((await gateway.invoke({ namespace: 'commands', method: 'execute', args: { agentId: 'main', line, ...attachments }, peer, signal: new AbortController().signal }) as { result?: { kind?: string } })?.result?.kind).toBe('success')
     }

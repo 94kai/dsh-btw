@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "BTW",
-    "description": "Answers from current context in an independent bubble, no tool execution.",
+    "description": "Use /btw to ask a side question. Bubbles require session persistence on the host. Follow-ups resume the same child session from the context of the first question, without picking up newer main-chat messages. Select “Paste thread into main chat” to append the completed exchanges in order without replacing or sending your draft. By default, BTW answers in text without running tools.",
     "detail": "README.en.md"
   }
 }

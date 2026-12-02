@@ -10,7 +10,7 @@ import { MAX_PROMPT_LENGTH } from '../src/limits'
  *     `undefined` 的字段整个丢掉；
  *  2. 每个可配置字段都是 volatile，否则 `volatileForm()` 返回 undefined，
  *     `describe()` 直接 `return []`，整个 entry 从设置命名空间消失；
- *  3. 默认值等价于「不配置」，与 1.1.1 的行为完全一致。
+ *  3. 默认值等价于「不配置」。
  */
 it('设置 schema 的每个字段都带 default 且标记 volatile', () => {
   // schemastery 的 toJSON 是一张引用表：根节点按 uid 取回，对象字段的 dict 存的是
@@ -47,12 +47,12 @@ it('volatileField 在缺少 volatile() 的 schemastery 上退回 extra 标记', 
   expect(calls).toEqual(['volatile=true'])
 })
 
-it('未配置时读到空配置，旁问行为与 1.1.1 完全一致', () => {
+it('未配置时读到空配置', () => {
   expect(readSettings(undefined)).toEqual({ allowedTools: [], promptPrefix: '' })
   expect(readSettings(null)).toEqual({ allowedTools: [], promptPrefix: '' })
   expect(readSettings({})).toEqual({ allowedTools: [], promptPrefix: '' })
   expect(readSettings({ allowedTools: [], promptPrefix: '' })).toEqual({ allowedTools: [], promptPrefix: '' })
-  // 空配置返回同一个冻结对象，便于调用方按引用短路。
+  // 空配置返回同一个对象，便于调用方按引用短路。
   expect(readSettings({})).toBe(readSettings(undefined))
 })
 
@@ -61,6 +61,12 @@ it('白名单去空、去重、trim 并忽略非字符串条目', () => {
     .toEqual(['pele_draw', 'ops_bash'])
   expect(readSettings({ allowedTools: 'pele_draw' }).allowedTools).toEqual([])
   expect(readSettings({ allowedTools: [123] }).allowedTools).toEqual([])
+})
+
+it('配置白名单时剔除 send_message，保留其余工具', () => {
+  expect(readSettings({ allowedTools: ['send_message', ' send_message ', ' pele_draw ', 'ops_bash'] }).allowedTools)
+    .toEqual(['pele_draw', 'ops_bash'])
+  expect(readSettings({ allowedTools: ['send_message'] })).toEqual({ allowedTools: [], promptPrefix: '' })
 })
 
 it('白名单条目超长直接丢弃，不把畸形名字塞进放行集合', () => {
@@ -76,7 +82,7 @@ it('提示词 trim 后截断到上限，非字符串退回内置文案', () => {
 
 it('volatile 字段到达插件时是 Cosmokit 引用对象，读值前会解包', () => {
   const volatile = <T>(value: T) => ({ get: () => value })
-  expect(readSettings({ allowedTools: volatile(['pele_draw']), promptPrefix: volatile('只给结论') }))
+  expect(readSettings({ allowedTools: volatile([' send_message ', 'pele_draw']), promptPrefix: volatile('只给结论') }))
     .toEqual({ allowedTools: ['pele_draw'], promptPrefix: '只给结论' })
 })
 
@@ -95,7 +101,7 @@ it('白名单在闸门里逐次生效：加入后放行，移除后立刻恢复�
   expect(guard({ agent, name: 'pele_draw', arguments: {} })).toContain('禁止执行任何工具')
 })
 
-it('白名单非空时拒绝文案列出放行工具，空白名单保持 1.1.1 原文', () => {
+it('白名单非空时拒绝文案列出放行工具，空白名单说明禁止所有工具', () => {
   const agent = { session: {} }
   const strict = createAnswerOnlyGuard(new Set(['owned']), undefined, () => [])
   strict.own(agent)
@@ -107,15 +113,6 @@ it('白名单非空时拒绝文案列出放行工具，空白名单保持 1.1.1 
   const message = permissive({ agent, name: 'read_file', arguments: {} })
   expect(message).toContain('pele_draw, ops_bash')
   expect(message).toContain('白名单工具')
-})
-
-it('白名单写进 send_message 也不能让旁问把答案发给别的 agent', () => {
-  const guard = createAnswerOnlyGuard(new Set(['owned']), undefined, () => ['send_message'])
-  const agent = { session: { header: { id: 'btw-child', parentSession: 'parent-session' } } }
-  guard.own(agent)
-  // 回传工具的归属校验优先于白名单，配置无法绕过「只能交回自己的主会话」。
-  expect(guard({ agent, name: 'send_message', arguments: { agent_id: 'someone-else' } })).toContain('禁止执行任何工具')
-  expect(guard({ agent, name: 'send_message', arguments: { agent_id: 'parent-session' } })).toBeUndefined()
 })
 
 it('白名单只作用于被认领的旁问代理，主任务工具不受影响', () => {

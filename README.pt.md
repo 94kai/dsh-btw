@@ -6,7 +6,7 @@
 
 # DSH BTW
 
-**Perguntas secundárias rápidas na sessão atual do DeepSeek Harness: apenas respostas, sem execução de ferramentas**
+**Tire dúvidas no DeepSeek Harness, continue no mesmo balão e cole as perguntas e respostas concluídas no rascunho da conversa principal.**
 
 [简体中文](README.zh-CN.md) · [English](README.en.md) · [日本語](README.ja.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Русский](README.ru.md) · [Português](README.pt.md)
 
@@ -23,11 +23,11 @@
 ## Principais Recursos
 
 - **Perguntas com contexto**: esclareça conceitos, resuma conclusões ou tire dúvidas pontuais com base no histórico atual.
-- **Apenas respostas, sem ferramentas**: não lê novos arquivos, não acessa a internet, não executa comandos nem edita código.
+- **Apenas respostas por padrão**: não lê novos arquivos, não acessa a internet, não executa comandos nem edita código.
 - **Balão de resposta independente**: suporta Markdown, equações matemáticas, cópia, recolhimento, expansão e fechamento. Várias respostas podem ser visualizadas simultaneamente.
-- **Não interrompe a tarefa principal**: as perguntas secundárias são respondidas à parte e não afetam o diálogo principal por padrão.
-- **Envio sob solicitação**: se desejar registrar a resposta no chat principal, peça explicitamente na pergunta «envie a resposta para o chat principal» para que `send_message` transmita uma resposta completa e autossuficiente. Nenhum envio é feito sem solicitação direta.
-- **Cancele a qualquer momento**: fechar o balão enquanto a resposta está sendo gerada cancela imediatamente a pergunta secundária.
+- **Continue no mesmo balão**: cada balão retoma sua própria sessão secundária. Um novo `/btw` abre outro balão sem o histórico dos demais.
+- **Cole a conversa no rascunho**: **Colar a conversa no chat principal** acrescenta todas as perguntas e respostas concluídas, em ordem, sem substituir o rascunho nem enviá-lo. Também é possível copiar cada resposta separadamente.
+- **Pare só a resposta atual**: interromper uma pergunta de acompanhamento preserva as respostas anteriores. Feche o balão para remover o assunto inteiro.
 - **Internacionalização completa e temas**: acompanha os temas claro e escuro do DSH. Oferece suporte nativo a todos os 8 idiomas oficiais (português, inglês, chinês, japonês, espanhol, francês, alemão, russo).
 
 ## Capturas de tela
@@ -46,13 +46,13 @@ Digite `/` e selecione `btw` no menu de comandos, ou digite diretamente `/btw su
 
 ### Balões de resposta independentes
 
-Cada pergunta é exibida em seu próprio balão, com controles no canto superior direito para copiar, recolher/expandir ou fechar.
+Cada balão reúne as perguntas e respostas de um assunto. Você pode recolher ou fechar o balão inteiro.
 
 ![Múltiplos balões de resposta](https://raw.githubusercontent.com/MichengAI/dsh-btw/2d8dd7752cec1b29dd705969eaa932635ba0bf4f/assets/screenshots/btw-bubbles.png)
 
 ### Configuração de perguntas secundárias
 
-Abra **Plugins**, selecione `@michengai/dsh-btw` e o formulário de configuração estará disponível diretamente na página de detalhes: ferramentas permitidas e instruções personalizadas.
+Abra **Plugins** e selecione `@michengai/dsh-btw` para definir as ferramentas permitidas e o estilo das respostas na página de detalhes. O campo de instruções mostra o estilo integrado e pode ser editado diretamente.
 
 ![Formulário de configuração de perguntas secundárias](assets/screenshots/btw-settings-panel.png)
 
@@ -92,7 +92,19 @@ Para obter um ambiente de trabalho completo em desktop, baixe o [DSH Codex Deskt
 
 Os exemplos abaixo utilizam o perfil `web`. Adapte-os para o seu ambiente conforme necessário. Desative outros plugins que forneçam o comando `/btw` antes da instalação.
 
-### Instalação por Agente (Recomendado)
+### Instalar a partir do código-fonte
+
+Execute estes comandos na raiz do repositório (onde está o `package.json`):
+
+```sh
+npm ci --ignore-scripts
+npm run build
+dsh plugin --profile web add . --ignore-scripts
+```
+
+Você também pode informar o caminho absoluto do projeto compilado em **Plugins → Adicionar plugin** no DSH. `@latest` instala a versão publicada no npm, sem alterações locais não publicadas.
+
+### Instalar via npm com um agente
 
 Envie a seguinte instrução para qualquer agente com acesso ao terminal local:
 
@@ -100,7 +112,7 @@ Envie a seguinte instrução para qualquer agente com acesso ao terminal local:
 Instale o plugin DSH @michengai/dsh-btw no perfil web local executando: dsh plugin --profile web add @michengai/dsh-btw@latest --registry=https://registry.npmjs.org/. Após a instalação, execute dsh --profile web --dump-config para confirmar a presença de michengai-btw e me explique como recarregar o DSH e começar a usá-lo.
 ```
 
-### Instalação manual via npm
+### Instalar via npm manualmente
 
 ```powershell
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -122,7 +134,7 @@ Em hosts anteriores a `0.2.2-rc.1` (incluindo as séries 0.2.0 e 0.2.1), a insta
 Selecione um trecho de texto no corpo de uma mensagem da conversa e escolha «Perguntar sobre este texto» na barra flutuante superior. Digite sua pergunta e pressione Enter ou clique em «Explicar isso». Shift+Enter para nova linha, Esc para cancelar. A resposta será exibida em um balão BTW independente, e o texto original da citação poderá ser expandido.
 
 - Suporta parágrafos normais, listas e blocos de código; até 8.000 unidades de código UTF-16 por citação (incluindo espaços). Se o limite for excedido, um aviso será exibido sem truncar o texto.
-- A citação é fixada no momento da seleção e não será alterada caso a mensagem continue sendo gerada. O restante do contexto utiliza o conteúdo concluído na conversa principal no momento do envio.
+- A citação é fixada no momento da seleção e não será alterada caso a mensagem continue sendo gerada. O restante do contexto vem da conversa principal no momento do envio.
 - Não consome nem apaga o rascunho na caixa de entrada principal; seleções que cruzam múltiplas mensagens, campos de entrada ou saídas de ferramentas não exibirão esse menu.
 - A barra também oferece a opção «Adicionar à conversa», anexando a citação ao rascunho existente e focando o campo de entrada sem envio automático. Durante o envio de mensagens, a adição fica suspensa. O clique com o botão direito mantém o menu padrão do navegador.
 - Suporta seleções via teclado em elementos de texto; soltar a tecla Shift coloca o foco na barra flutuante. Navegadores sem suporte à API Popover recorrem a uma camada fixa (fixed).
@@ -137,43 +149,51 @@ Em uma conversa com contexto anterior:
 /btw Resuma a solução anterior em uma única frase
 ```
 
+Nas versões do DSH com atalhos, **⌘⌥Y** abre por padrão um campo separado no macOS. Enter envia a pergunta, Shift+Enter insere uma quebra de linha e Esc cancela. O rascunho principal fica intacto. Procure por `BTW` nas configurações de atalhos para mudar a combinação.
+
 | Objetivo | Ação |
 | --- | --- |
 | Fazer pergunta secundária | Digite `/btw sua pergunta` e envie, ou escolha `btw` no menu `/` |
 | Ver a resposta | Aguarde o balão independente surgir sobre a área de entrada |
-| Copiar resposta | Clique no ícone de cópia no canto superior direito do balão |
+| Continuar no mesmo assunto | Digite a pergunta na parte inferior do mesmo balão. Enter ou **Continuar perguntando** envia a pergunta; Shift+Enter insere uma quebra de linha. |
+| Copiar resposta | Clique no botão de cópia da resposta. |
+| Colar a conversa no rascunho | Clique em **Colar a conversa no chat principal** no topo do balão. Só as perguntas e respostas concluídas são acrescentadas. O rascunho existente é preservado e pode ser editado antes de você enviá-lo manualmente. |
 | Recolher ou expandir | Clique no ícone de recolhimento/expansão no canto superior direito |
-| Cancelar pergunta | Feche o balão durante a geração (a tarefa principal continua) |
+| Parar a resposta atual | Clique em **Parar resposta**. Assim que a resposta de acompanhamento parar, você poderá ler as respostas anteriores e continuar perguntando. Parar a primeira pergunta antes de ela ter resposta fecha o balão. Se não for possível parar a resposta, tente novamente. |
 | Fechar balão | Feche balões já finalizados |
-| Fazer outra pergunta | Digite novamente `/btw sua pergunta`; cada consulta é 100% independente |
 
-Caso precise executar comandos, modificar código ou continuar a tarefa principal, envie a solicitação na conversa normal. O BTW responde exclusivamente com base no contexto já existente.
+Os pares são colados na ordem das perguntas, com os títulos em negrito **Pergunta** e **Resposta** acima do Markdown original. Rodadas sem resposta, com falha ou interrompidas e citações exibidas separadamente não são coladas. É possível colar a conversa mesmo com o balão recolhido.
+
+Caso precise executar comandos, modificar código ou continuar a tarefa principal, use a conversa normal. Por padrão, o BTW responde apenas com base no contexto já existente.
 
 O BTW aceita apenas texto. Se a mensagem contiver imagens ou arquivos anexados, a pergunta secundária será recusada mantendo o texto e os anexos intactos; remova os arquivos e tente novamente.
 
-### Instruções de uso
+### Contexto das perguntas de acompanhamento e recuperação após recarregar
 
-- Cada pergunta secundária é autônoma e toma como referência o conteúdo finalizado da sessão principal no momento da solicitação; ela não inclui respostas em geração nem perguntas secundárias anteriores.
-- Os balões não são preservados após a atualização da página; copie previamente as respostas que desejar manter.
+- A primeira pergunta de um novo balão usa a ramificação nativa do DSH (fork) para criar uma sessão secundária persistente com um ID fixo, a partir da conversa principal naquele momento. Para cada pergunta de acompanhamento, a fábrica de agentes do host restaura o histórico dessa sessão pelo mesmo ID. A instância é liberada ao concluir a resposta. O BTW não cria outra ramificação da conversa principal nem reenvia as trocas anteriores. A citação original fica no balão. Novas mensagens do chat principal e trocas de outros balões não são incorporadas automaticamente, e a janela de contexto normal do host continua valendo.
+- A primeira pergunta tem o título **Pergunta secundária atual do usuário:**. Ao retomar a mesma sessão secundária, a mensagem do usuário contém apenas o texto original da pergunta de acompanhamento. O BTW fornece as regras fixas, o estilo de resposta e as permissões das ferramentas separadamente, no contexto de execução da sessão secundária, sem alterar o histórico herdado do chat principal, as instruções de sistema ou as definições das ferramentas.
+- Ao atingir 50 trocas concluídas ou um milhão de unidades de código UTF-16, mantenha o balão aberto e inicie outro assunto com `/btw`.
+- Ao recarregar a mesma conversa na mesma aba do navegador, é possível recuperar as trocas concluídas no `sessionStorage`. Como o espaço é limitado, os balões ainda abertos que receberam respostas mais recentemente têm prioridade. Solicitações em andamento não são reenviadas. Fechar um balão apaga sua cópia local; não há sincronização entre dispositivos.
+- Para usar os balões, o host precisa salvar as sessões de forma persistente. Se uma sessão secundária já estabelecida não puder ser restaurada, o BTW não a substitui usando o histórico parcial do navegador. Você ainda pode colar as perguntas e respostas anteriores no rascunho. Abra um novo balão com `/btw` para continuar.
+- Se um balão tiver apenas a cópia local da versão de teste anterior, a primeira pergunta de acompanhamento após a atualização cria uma nova sessão secundária com as trocas concluídas recentes como referência: até 8 rodadas e 16.000 unidades de código UTF-16 no total. Depois disso, o BTW retoma o histórico da mesma sessão sem reenviar essas trocas.
 
 ## Configuração
 
-As duas opções a seguir são opcionais. Se ambas ficarem em branco, o comportamento padrão será mantido: respostas puramente textuais com a instrução interna original.
+Os dois campos são opcionais. Por padrão, as respostas usam o estilo integrado e nenhuma ferramenta pode ser chamada.
 
 Acesse **Plugins**, localize `@michengai/dsh-btw` e clique em **Configurações**. A página fica no mesmo local das configurações de `dsh-subagent-default-model`.
 
 | Configuração | Descrição |
 | --- | --- |
-| **Ferramentas permitidas** | Nomes de ferramentas que a pergunta secundária pode invocar além de `send_message`, uma por linha (ex. `pele_draw`). Vazio restringe a apenas texto (padrão). |
-| **Instrução personalizada** | Substitui a instrução integrada. Já vem pré-preenchida com o texto padrão para facilitar ajustes; salvar sem alterações restaura o padrão. |
+| **Ferramentas permitidas** | Administradores podem permitir ferramentas explicitamente, uma por linha (por exemplo, `pele_draw`). As ferramentas que não estão na lista não podem ser chamadas. |
+| **Instrução personalizada** | Substitui apenas o estilo de resposta integrado. Edite o texto preenchido ou salve o texto original para restaurar o padrão. |
 
 Observações:
 
-- A lista de permissões apenas expande o que a pergunta secundária pode chamar, sem jamais limitar a conversa principal; indicar ferramentas inexistentes equivale a não liberar nada.
-- `send_message` não pode ser inserido na lista de permissões. O reenvio para o chat principal só é permitido para a própria sessão-mãe da pergunta secundária, e a lista não permite alterar o destino para outros agentes.
-- A instrução personalizada substitui apenas o prefixo de instruções; as explicações sobre permissões de ferramentas e canal de retorno são sempre anexadas ao final para evitar alucinações de permissão pelo modelo.
+- A lista de permissões só afeta as perguntas secundárias, não o chat principal. Incluir uma ferramenta inexistente não a torna disponível.
+- `send_message` fica bloqueado em todos os turnos, mesmo que esteja na lista. O BTW não envia a conversa de volta automaticamente. Para levar as trocas concluídas ao chat principal, clique em **Colar a conversa no chat principal** para incluí-las no rascunho e envie você mesmo.
+- A instrução personalizada não pode alterar as regras fixas das perguntas secundárias nem as permissões das ferramentas.
 - As alterações entram em vigor na próxima pergunta secundária sem necessidade de recarregar o plugin.
-- Como as ferramentas liberadas são citadas no texto de permissões, expandir a lista altera a instrução da pergunta. Por fazer parte da mensagem final do usuário, as definições de ferramentas e as instruções do sistema continuam idênticas byte a byte à sessão principal, sem prejudicar o reaproveitamento do prompt cache.
 
 ### Exemplo: gerar diagramas em perguntas secundárias
 
@@ -210,11 +230,9 @@ npm run check
 
 O comando `npm run check` executa verificação de tipos, testes e compilação.
 
-A base de referência de desenvolvimento e compilação é `0.2.2-rc.3`. O comando `npm run test:compat` compila com essa base e executa a suíte de testes nas versões isoladas do host. Testes de componentes DOM não substituem a validação real em navegadores.
+`npm run test:compat` compila com as dependências de desenvolvimento fixadas e testa o pacote em versões isoladas do host. Os testes usam um adaptador de modelo e um ambiente DOM, não um navegador nem um modelo reais.
 
 Tanto o GitHub quanto o npm contêm a pasta executável `lib`; após modificar o código-fonte, execute `npm run build` antes de fazer o commit.
-
-Para instalar a partir do código-fonte, execute `dsh plugin --profile web add . --ignore-scripts` no diretório do projeto e recarregue o DSH.
 
 ## Licença
 

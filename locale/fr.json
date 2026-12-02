@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "BTW",
-    "description": "Répond à partir du contexte actuel dans une bulle indépendante, sans exécuter d'outils.",
+    "description": "Posez une question secondaire avec /btw. Les bulles nécessitent l’enregistrement persistant des sessions côté hôte. Les questions de suivi reprennent la même session à partir du contexte de la première question, sans récupérer les nouveaux messages de la conversation principale. Cliquez sur « Coller le fil dans la conversation principale » pour ajouter les échanges terminés dans l’ordre, sans remplacer ni envoyer le brouillon. Par défaut, BTW répond en texte sans exécuter d’outils.",
     "detail": "README.fr.md"
   }
 }

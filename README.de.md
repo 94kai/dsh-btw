@@ -6,7 +6,7 @@
 
 # DSH BTW
 
-**Spontane Nebenfragen in der aktuellen DeepSeek Harness-Sitzung stellen: nur antworten, keine Tools ausführen**
+**Nebenfragen in DeepSeek Harness: in derselben Blase nachfragen und abgeschlossene Fragen und Antworten in den Entwurf des Hauptchats übernehmen.**
 
 [简体中文](README.zh-CN.md) · [English](README.en.md) · [日本語](README.ja.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Русский](README.ru.md) · [Português](README.pt.md)
 
@@ -23,11 +23,11 @@
 ## Funktionsübersicht
 
 - **Kontextbezogene Nebenfragen**: Erklären Sie Konzepte, fassen Sie Ergebnisse zusammen oder klären Sie spontane Fragen zum aktuellen Chatverlauf.
-- **Nur Antworten, keine Ausführung**: Liest keine neuen Dateien, ruft kein Internet auf, führt keine Befehle aus und ändert keinen Code.
+- **Standardmäßig nur Antworten**: Liest keine neuen Dateien, ruft kein Internet auf, führt keine Befehle aus und ändert keinen Code.
 - **Unabhängige Antwortblasen**: Unterstützt Markdown, mathematische Formeln, Kopieren, Einklappen, Ausklappen und Schließen. Mehrere Antworten können gleichzeitig betrachtet werden.
-- **Hauptaufgabe ungestört weiterführen**: Nebenfragen werden separat beantwortet und standardmäßig nicht in den Hauptchat geschrieben.
-- **Rückmeldung nur auf Wunsch**: Bitten Sie in Ihrer Frage explizit darum („Sende die Antwort an die Hauptkonversation zurück“), damit per `send_message` eine vollständige Antwort übertragen wird. Ohne Aufforderung erfolgt keine Rückübertragung.
-- **Jederzeit abbrechen**: Das Schließen einer antwortenden Blase bricht diese Nebenfrage sofort ab.
+- **Im selben Thema nachfragen**: Jede Blase setzt ihre eigene Untersitzung fort. Ein neues `/btw` öffnet eine separate Blase ohne den Verlauf der anderen.
+- **Verlauf in den Entwurf übernehmen**: **Verlauf in den Hauptchat einfügen** hängt alle abgeschlossenen Fragen und Antworten der Blase der Reihe nach an den Entwurf an, ohne ihn zu überschreiben oder zu senden. Antworten lassen sich weiterhin einzeln kopieren.
+- **Nur die aktuelle Antwort stoppen**: Wenn Sie eine Folgefrage stoppen, bleiben frühere Antworten erhalten. Schließen Sie die Blase, um das ganze Thema zu entfernen.
 - **Umfassende Lokalisierung & Themes**: Folgt dem hellen und dunklen DSH-Design. Alle 8 offiziellen Sprachen (Deutsch, Englisch, Chinesisch, Japanisch, Spanisch, Französisch, Russisch, Portugiesisch) werden nativ unterstützt.
 
 ## Benutzeroberfläche
@@ -46,13 +46,13 @@ Geben Sie `/` ein und wählen Sie `btw` unter Befehle oder tippen Sie direkt `/b
 
 ### Unabhängige Antwortblasen
 
-Jede Nebenfrage besitzt eine eigene Blase mit Schaltflächen zum Kopieren, Einklappen/Ausklappen und Schließen in der oberen rechten Ecke.
+Jede Blase enthält ein Thema mit seinen Fragen und Antworten. Die ganze Blase lässt sich einklappen oder schließen.
 
 ![Mehrere Antwortblasen mit Bedienelementen](https://raw.githubusercontent.com/MichengAI/dsh-btw/2d8dd7752cec1b29dd705969eaa932635ba0bf4f/assets/screenshots/btw-bubbles.png)
 
 ### Einstellungen für Nebenfragen
 
-Öffnen Sie **Plugins**, wählen Sie `@michengai/dsh-btw` aus und passen Sie Tool-Whitelist sowie Prompts direkt auf der Detailseite an.
+Öffnen Sie **Plugins** und wählen Sie `@michengai/dsh-btw`, um die erlaubten Tools und den Antwortstil auf der Detailseite festzulegen. Das Prompt-Feld zeigt den integrierten Antwortstil, den Sie direkt bearbeiten können.
 
 ![Einstellungsformular für Nebenfragen](assets/screenshots/btw-settings-panel.png)
 
@@ -92,7 +92,19 @@ Für eine vollwertige Desktop-Workbench laden Sie [DSH Codex Desktop](https://gi
 
 Die folgenden Befehle verwenden das Profil `web`. Bitte an die tatsächliche Umgebung anpassen. Deaktivieren Sie vor der Installation andere Plugins, die den Befehl `/btw` bereitstellen.
 
-### Installation durch Agenten (Empfohlen)
+### Aus dem Quellcode installieren
+
+Führen Sie im Stammverzeichnis des Repositorys (mit `package.json`) Folgendes aus:
+
+```sh
+npm ci --ignore-scripts
+npm run build
+dsh plugin --profile web add . --ignore-scripts
+```
+
+Alternativ geben Sie den absoluten Pfad des gebauten Projekts unter **Plugins → Plugin hinzufügen** in DSH ein. `@latest` installiert die npm-Version ohne unveröffentlichte lokale Änderungen.
+
+### Installation von npm durch einen Agenten
 
 Senden Sie die folgende Anweisung an einen beliebigen Agenten mit Terminalzugriff:
 
@@ -100,7 +112,7 @@ Senden Sie die folgende Anweisung an einen beliebigen Agenten mit Terminalzugrif
 Bitte installieren Sie das DSH-Plugin @michengai/dsh-btw im lokalen Web-Profil mit: dsh plugin --profile web add @michengai/dsh-btw@latest --registry=https://registry.npmjs.org/. Führen Sie danach dsh --profile web --dump-config aus, um sicherzustellen, dass michengai-btw enthalten ist, und erklären Sie mir, wie ich DSH neu lade und verwende.
 ```
 
-### Manuelle Installation via npm
+### Manuelle Installation von npm
 
 ```powershell
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -122,7 +134,7 @@ Auf Hosts vor `0.2.2-rc.1` (einschließlich 0.2.0 und 0.2.1) wird die Installati
 Markieren Sie Text innerhalb einer Nachricht und wählen Sie in der Leiste darüber „Zu diesem Text fragen“. Geben Sie Ihre Frage ein und drücken Sie die Eingabetaste oder klicken Sie auf „Dies erklären“. Shift+Eingabe für einen Zeilenumbruch, Esc zum Abbrechen. Die Antwort erscheint in einer separaten BTW-Sprechblase; das Originalzitat kann ausgeklappt werden.
 
 - Unterstützt Standardabsätze, Listen und Codeblöcke; bis zu 8.000 UTF-16-Codeeinheiten pro Zitat (inklusive Leerzeichen). Bei Überschreitung erfolgt ein Hinweis ohne Abschneiden des Textes.
-- Das Zitat wird beim Markieren fixiert und ändert sich auch bei weiterer Textgenerierung nicht. Der restliche Kontext verwendet den beim Senden fertiggestellten Stand des Hauptchats.
+- Das Zitat wird beim Markieren fixiert und ändert sich auch bei weiterer Textgenerierung nicht. Der übrige Kontext stammt aus dem Hauptchat zum Zeitpunkt des Sendens.
 - Verbraucht oder leert den Entwurf im Haupteingabefeld nicht; nachrichtenübergreifende Markierungen, Eingabefelder und Tool-Ausgaben bieten dieses Menü nicht an.
 - Die Leiste bietet zudem „Zur Konversation hinzufügen“, womit das Zitat an den bestehenden Entwurf angehängt und das Eingabefeld fokussiert wird, ohne automatisch zu senden. Während des Sendens wird das Hinzufügen pausiert. Ein Rechtsklick behält das Browser-Standardmenü bei.
 - Unterstützt Tastaturmarkierungen innerhalb von Textelementen; nach dem Loslassen von Shift wird die Leiste fokussiert. Browser ohne Popover-API-Unterstützung fallen auf ein fixiertes Overlay (fixed) zurück.
@@ -137,43 +149,51 @@ In einer Sitzung mit bestehendem Kontext:
 /btw Fasse den vorherigen Lösungsansatz in einem einzigen Satz zusammen
 ```
 
+Unter macOS öffnet **⌘⌥Y** standardmäßig eine separate Eingabe, sofern der DSH-Host Tastenkürzel unterstützt. Enter sendet die Frage, Shift+Enter fügt einen Zeilenumbruch ein und Esc bricht ab. Der Hauptentwurf bleibt unverändert. Suchen Sie in den Tastenkürzel-Einstellungen nach `BTW`, um die Belegung zu ändern.
+
 | Ziel | Aktion |
 | --- | --- |
 | Nebenfrage stellen | `/btw Ihre Frage` eingeben und senden oder `btw` aus dem Menü `/` wählen |
 | Antwort ansehen | Warten, bis die unabhängige Blase über dem Eingabefeld antwortet |
-| Antwort kopieren | Kopiersymbol in der oberen rechten Ecke der Blase anklicken |
+| Nachfragen | Die Folgefrage unten in derselben Blase eingeben. Enter oder **Nachfragen** sendet sie; Shift+Enter fügt einen Zeilenumbruch ein. |
+| Antwort kopieren | Die Kopierschaltfläche der Antwort anklicken. |
+| Verlauf in den Entwurf übernehmen | Oben in der Blase auf **Verlauf in den Hauptchat einfügen** klicken. Nur abgeschlossene Fragen und Antworten werden angehängt. Der bestehende Entwurf bleibt erhalten und kann vor dem manuellen Senden bearbeitet werden. |
 | Ein- oder ausklappen | Falt-Symbol in der oberen rechten Ecke anklicken |
-| Nebenfrage abbrechen | Blase während der Generierung schließen (Hauptaufgabe läuft weiter) |
+| Aktuelle Antwort stoppen | **Beantwortung stoppen** wählen. Sobald die Folgefrage gestoppt ist, bleiben frühere Antworten verfügbar und Sie können weiter nachfragen. Stoppen Sie die erste Frage vor der Antwort, schließt sich die Blase. Bei einem Fehler können Sie den Stopp erneut versuchen. |
 | Blase entfernen | Abgeschlossene Blasen schließen |
-| Weiter fragen | Erneut `/btw Ihre Frage` eingeben; jede Nebenfrage ist vollkommen unabhängig |
 
-Falls Befehle ausgeführt, Code geändert oder die Hauptaufgabe fortgesetzt werden soll, senden Sie dies über die reguläre Konversation. BTW antwortet ausschließlich auf Basis des bestehenden Kontexts.
+Die eingefügten Paare stehen in der Reihenfolge der Fragen. Über dem unveränderten Markdown stehen die fett gesetzten Bezeichnungen **Frage** und **Antwort**. Unbeantwortete, fehlgeschlagene oder gestoppte Runden sowie separat angezeigte Zitate werden nicht eingefügt. Das Einfügen ist auch bei eingeklappter Blase möglich.
+
+Falls Befehle ausgeführt, Code geändert oder die Hauptaufgabe fortgesetzt werden soll, verwenden Sie die reguläre Konversation. BTW antwortet standardmäßig nur auf Basis des bestehenden Kontexts.
 
 BTW akzeptiert ausschließlich Text. Sind im Eingabefeld Bilder oder Dateien angehängt, wird die Nebenfrage abgewiesen und Text sowie Anhänge bleiben erhalten; entfernen Sie die Anhänge und versuchen Sie es erneut.
 
-### Anwendungshinweise
+### Kontext von Folgefragen und Wiederherstellung
 
-- Jede Nebenfrage ist unabhängig und bezieht sich auf die beim Absenden abgeschlossenen Inhalte der Hauptsitzung; sie enthält keine gerade generierten Antworten oder vorherige Nebenfragen.
-- Beim Aktualisieren der Seite bleiben die Sprechblasen nicht erhalten; kopieren Sie benötigte Antworten rechtzeitig.
+- Bei der ersten Frage in einer neuen Blase erstellt DSH einen nativen Fork des Hauptchats zu diesem Zeitpunkt. So entsteht eine dauerhaft gespeicherte Untersitzung mit fester ID. Für Folgefragen stellt die Agent-Factory des Hosts ihr Protokoll anhand derselben ID wieder her. Nach der Antwort wird die laufende Instanz freigegeben. Der Hauptchat wird nicht erneut verzweigt, und frühere Paare werden nicht erneut übertragen. Das ursprüngliche Zitat bleibt in der Blase. Spätere Nachrichten im Hauptchat und Fragen und Antworten anderer Blasen werden nicht automatisch übernommen. Das normale Kontextfenster des Hosts gilt weiterhin.
+- Die erste Frage trägt die Überschrift **Aktuelle Nebenfrage des Nutzers:**. Wenn dieselbe Untersitzung fortgesetzt wird, enthält die Nutzernachricht nur den Originaltext der Folgefrage. BTW stellt die festen Regeln, den Antwortstil und die Tool-Berechtigungen separat im Laufzeitkontext der Untersitzung bereit. Der geerbte Verlauf des Hauptchats, der System-Prompt und die Tool-Definitionen bleiben unverändert.
+- Ist die Blase nach 50 abgeschlossenen Paaren oder einer Million UTF-16-Codeeinheiten voll, lassen Sie sie geöffnet und beginnen Sie mit `/btw` ein neues Thema.
+- Nach dem Neuladen können abgeschlossene Fragen und Antworten aus dem `sessionStorage` desselben Browser-Tabs in derselben Unterhaltung wiederhergestellt werden. Der Platz ist begrenzt; noch offene Blasen mit kürzlich erhaltenen Antworten haben Vorrang. Laufende Anfragen werden nicht erneut gesendet. Beim Schließen der Blase wird ihre Sicherung gelöscht; eine geräteübergreifende Synchronisierung gibt es nicht.
+- Für die Untersitzungen der Blasen muss der Host Sitzungen dauerhaft speichern. Kann eine bestehende Untersitzung nicht wiederhergestellt werden, erstellt BTW aus dem unvollständigen Verlauf im Browser keinen Ersatz. Frühere Fragen und Antworten lassen sich weiter in den Entwurf einfügen. Öffnen Sie mit `/btw` eine neue Blase, um fortzufahren.
+- Gibt es für eine Blase nur die lokale Sicherung der alten Testversion, erstellt die erste Folgefrage nach dem Upgrade eine neue Untersitzung mit den jüngsten abgeschlossenen Paaren als Referenz: bis zu 8 Paare und insgesamt 16.000 UTF-16-Codeeinheiten. Danach setzt BTW die Untersitzung anhand ihres Protokolls fort, ohne diese Paare erneut zu übertragen.
 
 ## Konfiguration
 
-Die folgenden zwei Optionen sind optional. Bleiben beide leer, gilt das Standardverhalten: reine Textantworten unter Verwendung des integrierten Prompts.
+Beide Felder sind optional. Standardmäßig gilt der integrierte Antwortstil, und es können keine Tools aufgerufen werden.
 
 Öffnen Sie **Plugins**, suchen Sie `@michengai/dsh-btw` und klicken Sie auf **Konfiguration**. Die Seite befindet sich an derselben Stelle wie bei `dsh-subagent-default-model`.
 
 | Option | Funktion |
 | --- | --- |
-| **Erlaubte Tools** | Namen von Tools, die die Nebenfrage neben `send_message` aufrufen darf, eines pro Zeile (z. B. `pele_draw`). Leer erlaubt nur Text (Standardwert). |
-| **Benutzerdefinierter Prompt** | Ersetzt den integrierten Prompt. Das Feld ist mit dem Standardtext vorbefüllt, sodass Sie ihn direkt anpassen können; unverändertes Speichern stellt den Standard wieder her. |
+| **Erlaubte Tools** | Administratoren können Tools ausdrücklich freigeben, eines pro Zeile (z. B. `pele_draw`). Nicht aufgeführte Tools können nicht aufgerufen werden. |
+| **Benutzerdefinierter Prompt** | Ersetzt nur den integrierten Antwortstil. Bearbeiten Sie den vorgegebenen Text oder speichern Sie den Originaltext, um den Standard wiederherzustellen. |
 
 Hinweise:
 
-- Die Whitelist erweitert ausschließlich die Aufrufmöglichkeiten der Nebenfrage und schränkt die Hauptkonversation niemals ein; die Angabe nicht existierender Tools bewirkt nichts.
-- `send_message` kann nicht in die Whitelist eingetragen werden. Das Zurücksenden an die Hauptkonversation ist stets nur an die übergeordnete Sitzung der Nebenfrage erlaubt und kann nicht auf beliebige Agenten umgeleitet werden.
-- Der benutzerdefinierte Prompt ersetzt nur das Instruktionspräfix; Berechtigungshinweise und Rückkanalbeschreibungen werden stets am Ende angehängt, um Missverständnisse des Modells zu vermeiden.
+- Die Freigabeliste gilt nur für Nebenfragen, nicht für den Hauptchat. Ein nicht vorhandenes Tool wird durch den Eintrag nicht verfügbar.
+- `send_message` ist in jeder Runde gesperrt, auch wenn es in der Freigabeliste steht. BTW sendet den Austausch nie automatisch zurück. Klicken Sie auf **Verlauf in den Hauptchat einfügen**, um abgeschlossene Fragen und Antworten zum Entwurf hinzuzufügen, und senden Sie ihn anschließend selbst ab.
+- Der benutzerdefinierte Prompt kann weder die festen Regeln für Nebenfragen noch die Tool-Berechtigungen ändern.
 - Änderungen greifen ab der nächsten Nebenfrage sofort, ohne dass das Plugin neu geladen werden muss.
-- Da erlaubte Tools namentlich aufgeführt werden, verändert eine erweiterte Whitelist den Prompt der Nebenfrage. Da dies zur abschließenden Benutzernachricht gehört, bleiben Tool-Definitionen und System-Prompts bytegenau mit der Hauptsitzung identisch, sodass die Wiederverwendung des Prompt-Caches unberührt bleibt.
 
 ### Beispiel: Zeichnen in Nebenfragen
 
@@ -210,11 +230,9 @@ npm run check
 
 `npm run check` führt Typprüfung, Tests und den Build aus.
 
-Die Entwicklungs- und Build-Basislinie ist `0.2.2-rc.3`. `npm run test:compat` kompiliert mit dieser Basislinie und führt die Testsuite auf den isolierten Host-Versionen aus. DOM-Komponententests ersetzen keine manuelle Browserabnahme.
+`npm run test:compat` baut mit den festgeschriebenen Entwicklungsabhängigkeiten und prüft das Ergebnis in isolierten Host-Versionen. Ein Testadapter und eine DOM-Testumgebung ersetzen keine Prüfung mit echtem Browser und Modell.
 
 Sowohl GitHub als auch npm enthalten das ausführbare Verzeichnis `lib`; führen Sie nach Änderungen am Quellcode vor dem Commit `npm run build` aus.
-
-Für die Installation aus dem Quellcode führen Sie im Projektverzeichnis `dsh plugin --profile web add . --ignore-scripts` aus und laden Sie DSH neu.
 
 ## Lizenz
 

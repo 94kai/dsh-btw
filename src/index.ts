@@ -1,22 +1,21 @@
+import { createHash } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-commands'
 import type {} from '@deepseek-ai/dsh-subagent'
+import type {} from '@deepseek-ai/dsh-session-persistence'
+import type {} from '@deepseek-ai/dsh-system-prompt'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-tools'
-import { CLOSE_COMMAND, JOB_ROUTE_PATH, MAX_QUESTION_LENGTH, parseRequest, questionWithReference, QUERY_COMMAND, RUN_COMMAND } from './shared'
+import { CLOSE_COMMAND, isSideId, JOB_ROUTE_PATH, MAX_QUESTION_LENGTH, parseRequest, questionForRequest, QUERY_COMMAND, RUN_COMMAND } from './shared'
 import { SIDE_MAX_OUTPUT_TOKENS } from './limits'
 import { DEFAULT_TIMEOUT_MS, SideJobs } from './server/jobs'
-import {
-  createAnswerOnlyGuard,
-  identityOfFromContext,
-  parentNameOfFromContext,
-  type SubagentMemberNamesLike,
-} from './server/tool-guard'
+import { createAnswerOnlyGuard, identityOfFromContext } from './server/tool-guard'
 import { readSettings } from './server/settings'
-import { translate } from './locales'
+import { translate, type BtwTranslate } from './locales'
 import { hideInternalCommands } from './server/command-visibility'
 import { CONTEXT_INCLUSIVE_FORK_PROVIDER, createContextInclusiveForkProvider } from './server/inflight-seed'
+import { resumePrivateChild } from './server/private-resume'
 
 export const name = 'michengai-btw'
 export const inject = ['commands', 'subagents', 'tools']
@@ -27,10 +26,17 @@ interface GuardedAgent {
     tools: {
       guard(guard: ReturnType<typeof createAnswerOnlyGuard>): () => void | Promise<void>
     }
+    systemPrompt?: Pick<Context['systemPrompt'], 'context' | 'getContextOrder'>
   }
 }
 
-/** 宿主命令只负责接入与身份绑定，不创建 HTTP 或持久侧聊接口。 */
+/** 作用域取自授权过的父会话；不接受客户端指定要恢复的子会话 ID。 */
+function childForThread(parentId: string, threadId: string): ReturnType<typeof SessionId> {
+  const hash = createHash('sha256').update(JSON.stringify(['michengai.btw/thread/v1', parentId, threadId])).digest('hex')
+  return SessionId(`${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`)
+}
+
+/** 用现有父会话命令绑定授权，子会话记录交由 DSH 自身持久化。 */
 export function apply(ctx: Context, config?: unknown): void {
   ctx.effect(() => hideInternalCommands(ctx.commands))
   const labels = new Set<string>()
@@ -42,7 +48,6 @@ export function apply(ctx: Context, config?: unknown): void {
     labels,
     identityOfFromContext(ctx),
     () => settingsNow().allowedTools,
-    parentNameOfFromContext(ctx),
   )
   const releasePluginGuard = ctx.tools.guard(protection)
   // 注册上下文完整版 fork provider：让旁问种子包含主会话当前尚未完成的 step。
@@ -74,18 +79,40 @@ export function apply(ctx: Context, config?: unknown): void {
       return () => {}
     }
   })
-  const childGuards = new WeakMap<object, () => void | Promise<void>>()
-  const arm = (agent: GuardedAgent) => {
+  const childEffects = new WeakMap<object, () => Promise<void>>()
+  const arm = (agent: GuardedAgent, t: BtwTranslate) => {
     // child 级 guard 只是纵深防御：确定性拦截已由 ownId 预登记承担（agent.id === childId），
     // 因此 agent.ctx 尚未就绪时静默跳过不影响拦截能力；不要往这里加唯一的必要限制。
     protection.own(agent)
-    if (!agent.ctx || childGuards.has(agent)) return
-    childGuards.set(agent, agent.ctx.tools.guard(protection))
+    if (!agent.ctx || childEffects.has(agent)) return
+    const releaseGuard = agent.ctx.tools.guard(protection)
+    let releasePolicy: (() => void) | undefined
+    childEffects.set(agent, async () => {
+      try { releasePolicy?.() } finally { await releaseGuard() }
+    })
+    // 固定旁问规则属于子会话自己的上下文，不是用户的话。
+    // 即使从旧日志恢复或经历上下文压缩，也重新提供同一规则；由宿主比较快照、只记录变化。
+    const prompt = agent.ctx.systemPrompt
+    if (typeof prompt?.context !== 'function' || typeof prompt.getContextOrder !== 'function') return
+    releasePolicy = prompt.context({
+      name: 'michengai-btw:policy',
+      order: prompt.getContextOrder('SUBAGENT_DELEGATION') + 1,
+      required: true,
+      interpolate: false,
+      text: () => {
+        const { promptPrefix, allowedTools } = settingsNow()
+        return [
+          promptPrefix || t('agent.promptPrefix'),
+          t('agent.bubblePolicy'),
+          allowedTools.length ? t('agent.toolsAllowed', { tools: allowedTools.join(', ') }) : t('agent.toolsDenied'),
+        ].join('\n\n')
+      },
+    })
   }
   const releaseChild = async (agent: object | undefined) => {
     if (!agent) return
-    const release = childGuards.get(agent)
-    childGuards.delete(agent)
+    const release = childEffects.get(agent)
+    childEffects.delete(agent)
     await release?.()
   }
   const stopWatch = ctx.on('session/event', (session, event) => protection.recognize(session, event))
@@ -104,22 +131,68 @@ export function apply(ctx: Context, config?: unknown): void {
     }
   }
 
+  let resumeScope: Context | undefined
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['agents', 'sessionPersistence'], scope => {
+      resumeScope = scope
+      return () => { if (resumeScope === scope) resumeScope = undefined }
+    })
+  }
+
   const jobs = new SideJobs(async request => {
+    const t = translate(request.locale)
+    const parentAgent = request.context as Agent | undefined
+    const parentId = parentAgent?.session?.header?.id
+    const parentMaxTokens = parentAgent?.options?.maxTokens
+    const maxTokens = typeof parentMaxTokens === 'number' && parentMaxTokens > 0
+      ? Math.min(SIDE_MAX_OUTPUT_TOKENS, parentMaxTokens)
+      : SIDE_MAX_OUTPUT_TOKENS
+    const childId = request.thread ? childForThread(request.scope, request.thread.id) : SessionId(globalThis.crypto.randomUUID())
+    if (request.thread) {
+      const scope = resumeScope
+      if (!scope || !parentId || parentId !== request.scope || parentAgent?.session.header.origin === 'subagent') {
+        throw new Error(t('error.threadUnavailable'))
+      }
+      const stored = await scope.sessionPersistence.stat(childId, { signal: request.signal })
+      request.signal.throwIfAborted()
+      if (stored) {
+        if (stored.header.id !== childId || stored.header.origin !== 'subagent' || stored.header.parentSession !== parentId
+          || (stored.formatStatus && stored.formatStatus !== 'current')) throw new Error(t('error.threadUnavailable'))
+        // 恢复的是已经登记的同一个子会话，不进入宿管的 parent-delivery 恢复路径。
+        const releaseId = protection.ownId(childId)
+        let childAgent: Agent | undefined
+        const release = async () => {
+          try { await releaseChild(childAgent) }
+          finally { releaseId() }
+        }
+        try {
+          const run = await resumePrivateChild(scope, {
+            childId, parentId, maxTokens, signal: request.signal,
+            question: request.thread.question,
+            protect(agent) { childAgent = agent; arm(agent, t) },
+          })
+          return { result: run.result, async dispose() { await run.dispose(); await release() } }
+        } catch (error) {
+          await release()
+          if (request.signal.aborted) throw error
+          ctx.logger?.warn?.(error)
+          throw new Error(t('error.threadUnavailable'))
+        }
+      }
+      if (request.thread.resume) throw new Error(t('error.threadUnavailable'))
+    }
+
     // >=0.2.2-rc.1 宿主统一使用 startActivation 激活子代理。
     // 优先使用上下文完整版 provider（包含进行中的 step）；宿主不支持时回退官方 `fork`。
     const providerName = sideAskProviderName
     const provider = ctx.subagents.getProvider(providerName)
-    const t = translate(request.locale)
     if (!provider?.inheritsParentContext) {
       throw new Error(t('error.provider'))
     }
     const label = t('agent.name')
     retainLabel(label)
-    const parentAgent = request.context as Agent | undefined
-    const parentId = parentAgent?.session?.header?.id
     const subagents = ctx.subagents as unknown as {
       rootOf?: (caller: Agent) => Agent
-      namesOf?: (agent: Agent) => SubagentMemberNamesLike | undefined
       startActivation?: (spec:
         | {
           provider: string
@@ -146,100 +219,30 @@ export function apply(ctx: Context, config?: unknown): void {
     // 在已验证宿主矩阵中，rootOf 与扁平 spec 均且仅在 0.2.2-rc.2+ 同时出现，故以 rootOf 作为扁平启动的代际分流依据。
     const isFlatActivation = typeof subagents.rootOf === 'function'
 
-    // 回传参数字段判定：
-    // 优先通过当前宿主中实际注册的 send_message 工具参数定义动态识别目标参数字段名（'agent' 或 'agent_id'）；
-    // 若工具定义不可读取，则按当前宿主代际（isFlatActivation）安全回退默认字段名。
-    let replyField: 'agent' | 'agent_id' = isFlatActivation ? 'agent' : 'agent_id'
-    try {
-      const sendTool = (ctx.tools as unknown as {
-        get?(name: string, agent?: Agent): { parameters?: { properties?: Record<string, unknown> } } | undefined
-      }).get?.('send_message', parentAgent)
-      const props = sendTool?.parameters?.properties
-      if (props && typeof props === 'object') {
-        if ('agent' in props && !('agent_id' in props)) replyField = 'agent'
-        else if ('agent_id' in props) replyField = 'agent_id'
-      }
-    } catch {
-      // 保留基于 subagents 能力探测的默认字段名
-    }
-    // replyTarget 判定：
-    // 当字段为 'agent' 时，优先使用 parentAgent 在协作树中的模型侧名称（如 'lead' 或路径别名）以便与模型提示词规范严格对齐；
-    // 若名称未声明，也可安全保留父会话 ID（宿主 resolveName 机制将单一 token 直接作为 SessionId 解析）。
-    let replyTarget: string | undefined = parentId
-    if (parentId !== undefined && replyField === 'agent' && parentAgent) {
-      let resolvedName: string | undefined
-      if (typeof subagents.namesOf === 'function') {
-        try {
-          const self = subagents.namesOf(parentAgent)?.self
-          if (typeof self === 'string' && self.length > 0) resolvedName = self
-        } catch {}
-      }
-      if (resolvedName === undefined && typeof subagents.rootOf === 'function') {
-        try {
-          if (subagents.rootOf(parentAgent) === parentAgent) resolvedName = 'lead'
-        } catch {}
-      }
-      if (resolvedName !== undefined) replyTarget = resolvedName
-    }
-    const settings = settingsNow()
-    const replyHint = replyTarget === undefined
-      ? ''
-      : `\n\n${t('agent.replyHint', { field: replyField, parent: JSON.stringify(replyTarget) })}`
-    // 自定义提示词替换内置前缀；工具权限句始终追加，配置不能让模型误以为「什么都能调」。
-    const permissions = settings.allowedTools.length === 0 ? '' : `\n\n${t('agent.toolsAllowed', { tools: settings.allowedTools.join(', ') })}`
-    const prefix = settings.promptPrefix === '' ? t('agent.promptPrefix') : settings.promptPrefix
-    const promptText = `${prefix}${permissions}${replyHint}\n\n${request.question}`
-    const parentMaxTokens = parentAgent?.options?.maxTokens
-    const maxTokens = typeof parentMaxTokens === 'number' && parentMaxTokens > 0
-      ? Math.min(SIDE_MAX_OUTPUT_TOKENS, parentMaxTokens)
-      : SIDE_MAX_OUTPUT_TOKENS
     if (typeof subagents.startActivation !== 'function') {
       releaseLabel(label)
       throw new Error(t('error.provider'))
     }
 
-    const childId = SessionId(globalThis.crypto.randomUUID())
     const releaseChildId = protection.ownId(childId)
+    const releaseStart = () => { releaseChildId(); releaseLabel(label) }
     let childAgent: object | undefined
     try {
       const stopCreated = ctx.on('agent/created', ({ agent }) => {
         if (agent.id !== childId) return undefined
         childAgent = agent
-        // 只挂执行期拦截，不改系统提示、不过滤工具定义：请求前缀与主会话逐字节一致，
-        // 才能复用主会话的 prompt cache（与 Claude Code /btw 一致）。
-        arm(agent as GuardedAgent)
+        // 只向这个子会话贡献运行时规则；系统提示、工具定义和已继承历史不变。
+        arm(agent, t)
+        // Forks can copy the parent's parked queue. The new BTW child must start
+        // only the explicitly submitted side question, without touching the parent.
+        if (request.thread) agent.inbox.clear()
         return undefined
       })
+      const inputs = { parent: parentAgent as Agent, prompt: [{ type: 'text', text: request.question }], agentOptions: { maxTokens } }
+      const spec = { provider: providerName, label, childId, signal: request.signal, delivery: 'caller' as const }
       let activation
       try {
-        // 0.2.2-rc.2+（存在 rootOf）使用扁平 SubagentActivationSpec；0.2.1-rc.1 ~ 0.2.2-rc.1 仍包装在 request 内。
-        activation = await subagents.startActivation(
-          isFlatActivation
-            ? {
-              provider: providerName,
-              label,
-              childId,
-              parent: request.context as Agent,
-              // 旁问只需一次性只读回答：收紧继承来的过大输出预算，避免长会话溢出；
-              // 同时取 min 避免反向抬高小预算路由。
-              agentOptions: { maxTokens },
-              prompt: [{ type: 'text', text: promptText }],
-              signal: request.signal,
-              delivery: 'caller',
-            }
-            : {
-              provider: providerName,
-              label,
-              childId,
-              request: {
-                parent: request.context as Agent,
-                agentOptions: { maxTokens },
-                prompt: [{ type: 'text', text: promptText }],
-              },
-              signal: request.signal,
-              delivery: 'caller',
-            },
-        )
+        activation = await subagents.startActivation(isFlatActivation ? { ...spec, ...inputs } : { ...spec, request: inputs })
       } finally {
         stopCreated()
       }
@@ -252,13 +255,12 @@ export function apply(ctx: Context, config?: unknown): void {
           try { await activation.dispose() }
           finally {
             try { await releaseChild(childAgent) }
-            finally { releaseChildId(); releaseLabel(label) }
+            finally { releaseStart() }
           }
         },
       }
     } catch (error) {
-      releaseChildId()
-      releaseLabel(label)
+      try { await releaseChild(childAgent) } finally { releaseStart() }
       throw error
     }
   }, DEFAULT_TIMEOUT_MS, {
@@ -278,7 +280,7 @@ export function apply(ctx: Context, config?: unknown): void {
       if (question.length > MAX_QUESTION_LENGTH) return { kind: 'error', text: translate()('error.length') }
       const sessionId = invocation.agent.session.header.id
       const id = globalThis.crypto.randomUUID()
-      const task = jobs.ask(sessionId, id, question, invocation.signal, invocation.agent)
+      const task = jobs.ask(sessionId, id, questionForRequest({ question, locale: 'zh' }), invocation.signal, invocation.agent)
       if (invocation.signal) {
         const onAbort = () => {
           void jobs.close(sessionId, id)
@@ -298,7 +300,8 @@ export function apply(ctx: Context, config?: unknown): void {
     handler: invocation => {
       try {
         const request = parseRequest(invocation.rawInput)
-        return jobs.ask(invocation.agent.session.header.id, request.id, questionWithReference(request.question, request.reference, request.locale), invocation.signal, invocation.agent, request.locale)
+        return jobs.ask(invocation.agent.session.header.id, request.id, questionForRequest(request), invocation.signal, invocation.agent, request.locale,
+          request.threadId === undefined ? undefined : { id: request.threadId, resume: request.resume === true, question: request.question })
       } catch (error) { return { kind: 'error', text: error instanceof Error ? error.message : translate()('error.request') } }
     },
   }))
@@ -308,7 +311,7 @@ export function apply(ctx: Context, config?: unknown): void {
     recordInput: false,
     handler: invocation => {
       const id = invocation.rawInput.trim()
-      if (!/^[a-zA-Z0-9-]{8,80}$/.test(id)) return { kind: 'error', text: translate()('error.id') }
+      if (!isSideId(id)) return { kind: 'error', text: translate()('error.id') }
       return jobs.close(invocation.agent.session.header.id, id)
     },
   }))
@@ -318,7 +321,7 @@ export function apply(ctx: Context, config?: unknown): void {
     recordInput: false,
     handler: invocation => {
       const id = invocation.rawInput.trim()
-      if (!/^[a-zA-Z0-9-]{8,80}$/.test(id)) return { kind: 'error', text: translate()('error.id') }
+      if (!isSideId(id)) return { kind: 'error', text: translate()('error.id') }
       const status = jobs.query(invocation.agent.session.header.id, id)
       return { kind: 'success', text: JSON.stringify(status) }
     },

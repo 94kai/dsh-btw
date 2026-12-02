@@ -17,11 +17,21 @@ export interface ChildRequest {
   signal: AbortSignal
   context?: unknown
   locale: BtwLocale
+  thread?: SideThread
 }
 export type StartChild = (request: ChildRequest) => Promise<ChildRun>
 
+export interface SideThread {
+  id: string
+  /** This window already received a result from its durable child. Never recreate a missing log. */
+  resume: boolean
+  /** Only the new turn, without any references or legacy transcript used to seed a new child. */
+  question: string
+}
+
 interface Job {
   key: string
+  threadKey?: string
   controller: AbortController
   starting?: Promise<ChildRun>
   run?: ChildRun
@@ -42,14 +52,16 @@ const failure = (error: unknown): SideResult => ({ kind: 'error', text: error in
 /** 清洗模型可能因上下文 toolcall 惯性残留的裸露工具调用标记与代码块伪影，保留纯文字回答 */
 export function sanitizeModelAnswer(raw: string): string {
   if (!raw) return ''
-  return raw
+  const cleaned = raw
     .replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, '')
     .replace(/<function_call>[\s\S]*?<\/function_call>/gi, '')
     .replace(/```(?:tool_call|function_call)[\s\S]*?```/gi, '')
-    .trim()
+  // Normal Markdown includes meaningful indentation and line breaks. After removing
+  // a tool artifact, discard only left-over empty lines, not code indentation.
+  return cleaned === raw ? raw : cleaned.replace(/^(?:[ \t]*\r?\n)+|(?:\r?\n[ \t]*)+$/g, '')
 }
 
-/** 管理一次性任务；父会话和请求标识共同构成所有权边界。 */
+/** 管理逐轮任务；每个小窗同一时刻只允许一轮，包括资源清理。 */
 export class SideJobs {
   private readonly jobs = new Map<string, Job>()
   private readonly retired = new Map<string, number>()
@@ -61,21 +73,23 @@ export class SideJobs {
 
   get size(): number { return this.jobs.size }
 
-  ask(scope: string, id: string, question: string, signal?: AbortSignal, context?: unknown, locale: BtwLocale = 'zh'): Promise<SideResult> {
+  ask(scope: string, id: string, question: string, signal?: AbortSignal, context?: unknown, locale: BtwLocale = 'zh', thread?: SideThread): Promise<SideResult> {
     const key = JSON.stringify([scope, id])
+    const threadKey = thread && JSON.stringify([scope, thread.id])
     const t = translate(locale)
     this.prune()
     if (signal?.aborted) return Promise.resolve(failure(t('error.cancelled')))
     if (this.disposed) return Promise.resolve(failure(t('error.stopped')))
     if (this.jobs.has(key) || this.retired.has(key)) return Promise.resolve(failure(t('error.duplicate')))
+    if (threadKey && [...this.jobs.values()].some(job => job.threadKey === threadKey)) return Promise.resolve(failure(t('error.duplicate')))
     if (this.jobs.size >= 8) return Promise.resolve(failure(t('error.capacity')))
-    const job: Job = { key, controller: new AbortController(), finished: Promise.resolve({ kind: 'success', text: '' }), t }
+    const job: Job = { key, threadKey, controller: new AbortController(), finished: Promise.resolve({ kind: 'success', text: '' }), t }
     this.jobs.set(key, job)
     const timer = this.timeoutMs > 0
       ? setTimeout(() => job.controller.abort(new Error(t('error.timeout'))), this.timeoutMs)
       : undefined
     timer?.unref?.()
-    job.finished = this.execute(job, { scope, id, question, signal: job.controller.signal, context, locale })
+    job.finished = this.execute(job, { scope, id, question, signal: job.controller.signal, context, locale, thread })
       .then(result => {
         this.completed.set(key, { result, time: Date.now() })
         return result
@@ -145,10 +159,11 @@ export class SideJobs {
       const run = await this.interruptible(starting, request.signal)
       const response = await this.interruptible(run.result, request.signal)
       request.signal.throwIfAborted()
-      const rawText = response.output.filter(block => block.type === 'text').map(block => block.text ?? '').join('').trim()
+      const rawText = response.output.filter(block => block.type === 'text').map(block => block.text ?? '').join('')
       const text = sanitizeModelAnswer(rawText)
-      if (response.stopReason !== 'completed') throw new Error(job.t('error.incomplete', { reason: response.stopReason, detail: text ? `\n\n${text}` : '' }))
-      if (!text) throw new Error(job.t('error.noText'))
+      const hasText = Boolean(text.trim())
+      if (response.stopReason !== 'completed') throw new Error(job.t('error.incomplete', { reason: response.stopReason, detail: hasText ? `\n\n${text}` : '' }))
+      if (!hasText) throw new Error(job.t('error.noText'))
       result = { kind: 'success', text }
     } catch (error) { result = failure(error) }
     if (request.signal.aborted) {

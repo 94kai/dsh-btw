@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "BTW",
-    "description": "Antwortet aus dem aktuellen Kontext in einer separaten Sprechblase, ohne Tools auszuführen.",
+    "description": "Mit /btw stellen Sie eine Nebenfrage. Folgefragen setzen dieselbe Untersitzung fort, ausgehend vom Hauptchat zum Zeitpunkt der ersten Frage. Neuere Nachrichten des Hauptchats werden nicht übernommen. Der Host muss Sitzungen dauerhaft speichern. „Verlauf in den Hauptchat einfügen“ hängt alle abgeschlossenen Fragen und Antworten der Reihe nach an den Entwurf an, ohne ihn zu ersetzen oder zu senden. Standardmäßig antwortet BTW mit Text und ohne Tool-Aufrufe.",
     "detail": "README.de.md"
   }
 }

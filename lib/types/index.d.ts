@@ -2,5 +2,5 @@ import type { Context } from '@deepseek-ai/cordis';
 export declare const name = "michengai-btw";
 export declare const inject: string[];
 export { Config } from './server/settings';
-/** 宿主命令只负责接入与身份绑定，不创建 HTTP 或持久侧聊接口。 */
+/** 用现有父会话命令绑定授权，子会话记录交由 DSH 自身持久化。 */
 export declare function apply(ctx: Context, config?: unknown): void;

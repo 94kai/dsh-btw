@@ -7,6 +7,10 @@ import { fileURLToPath } from 'node:url'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'))
+const fixtures = [
+  'src', 'lib', 'tests', 'scripts', 'locale', 'tsconfig.json', 'tsconfig.build.json', 'vitest.config.ts', 'cordis.patch.yml',
+  ...pkg.files.filter(name => /^README(?:\.[\w-]+)?\.md$/.test(name)),
+]
 const defaultTestedHosts = ['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5', '0.2.3-alpha.2', '0.2.3-alpha.3']
 const versions = process.argv.slice(2)
 if (!versions.length) versions.push(...defaultTestedHosts)
@@ -73,7 +77,7 @@ for (const version of versions) {
       dependencies['@deepseek-ai/cordis'] = lock.packages['node_modules/@deepseek-ai/cordis']?.version ?? pkg.devDependencies['@deepseek-ai/cordis']
     }
     writeFileSync(join(directory, 'package.json'), JSON.stringify({ name: 'dsh-btw-compatibility', private: true, type: 'module', dependencies }, null, 2) + '\n', 'utf8')
-    for (const name of ['src', 'lib', 'tests', 'scripts', 'locale', 'tsconfig.json', 'tsconfig.build.json', 'vitest.config.ts', 'cordis.patch.yml']) {
+    for (const name of fixtures) {
       const dest = join(directory, name)
       rmSync(dest, { recursive: true, force: true })
       cpSync(join(root, name), dest, { recursive: true })

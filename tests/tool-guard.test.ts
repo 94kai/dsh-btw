@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createAnswerOnlyGuard, identityOfFromContext, parentNameOfFromContext } from '../src/server/tool-guard'
+import { createAnswerOnlyGuard, identityOfFromContext } from '../src/server/tool-guard'
 
 const deprecated = () => { throw new Error('生产路径不应再读 snapshotEvents') }
 
@@ -104,150 +104,81 @@ it('从 sessionProjections.snapshot 读取 subagent 身份', () => {
   expect(identityOfFromContext({ get: () => ({ snapshot: () => { throw new Error('bad session') } }) })?.({})).toBeNull()
 })
 
-describe('主动回传：只放行发给父会话的 send_message', () => {
-  const guard = () => createAnswerOnlyGuard(new Set(['michengai-btw:owned']), () => null)
-  const owned = (parentSession?: string) => ({
-    session: { header: parentSession === undefined ? {} : { parentSession } },
-  })
+describe('send_message 不因目标或白名单而放行', () => {
+  const labels = new Set(['michengai-btw:owned'])
   const reply = { name: 'send_message', arguments: { agent_id: 'parent-1', message: '回答' } }
 
-  it('认领后的旁问代理可以把答案发回自己的父会话', () => {
-    const protection = guard()
-    const agent = owned('parent-1')
-    protection.own(agent)
-    expect(protection({ agent, ...reply })).toBeUndefined()
+  it.each([
+    ['旧版正确父会话 ID', { agent_id: 'parent-1' }],
+    ['新版正确父会话 ID', { agent: 'parent-1' }],
+    ['树根名', { agent: 'lead' }],
+    ['直接父代理名', { agent: 'worker' }],
+    ['其它代理', { agent: 'other' }],
+    ['双字段一致', { agent: 'parent-1', agent_id: 'parent-1' }],
+    ['双字段冲突', { agent: 'lead', agent_id: 'other' }],
+    ['缺少目标', {}],
+  ] as const)('空白名单拒绝 send_message（%s）', (_description, args) => {
+    const guard = createAnswerOnlyGuard(labels)
+    const agent = { session: { header: { id: 'child-1', parentSession: 'parent-1' } } }
+    guard.own(agent)
+    expect(guard({ agent, name: 'send_message', arguments: { ...args, message: '回答' } })).toContain('禁止执行任何工具')
   })
 
-  // 1.0.9 之后生产上主要靠预登记 childId 认领（#21 的现场就是 agent 对象没被 own 到），
-  // verdict 必须贯穿这条路径，否则回传通道在实际运行时不生效。
-  it('只凭预登记 childId 认领时也放行回传，其余工具仍拒绝', () => {
-    const protection = guard()
-    const unregister = protection.ownId('child-9')
+  it('仅凭预登记 ID 认领时同样拒绝发给正确父会话', () => {
+    const guard = createAnswerOnlyGuard(labels)
+    const unregister = guard.ownId('child-9')
     const agent = { id: 'child-9', session: { header: { id: 'child-9', parentSession: 'parent-1' } } }
-    expect(protection({ agent, ...reply })).toBeUndefined()
-    expect(protection({ agent, name: 'send_message', arguments: { agent_id: 'other', message: '回答' } })).toContain('禁止执行任何工具')
-    expect(protection({ agent, name: 'ops_bash', arguments: {} })).toContain('禁止执行任何工具')
+    expect(guard({ agent, ...reply })).toContain('禁止执行任何工具')
+    expect(guard({ agent, name: 'ops_bash' })).toContain('禁止执行任何工具')
     unregister()
+    expect(guard({ agent, ...reply })).toBeUndefined()
   })
 
-  it('快照回退认领的旁问代理同样可以回传', () => {
-    const protection = createAnswerOnlyGuard(new Set(['michengai-btw:owned']))
+  it('快照回退认领时同样拒绝发给正确父会话并记住认领', () => {
+    const activeLabels = new Set(labels)
+    const guard = createAnswerOnlyGuard(activeLabels)
     const agent = {
       session: {
-        header: { parentSession: 'parent-1' },
+        header: { id: 'child-1', parentSession: 'parent-1' },
         snapshotEvents: () => [{ type: 'subagent/descriptor', data: { label: 'michengai-btw:owned' } }],
       },
     }
-    expect(protection({ agent, ...reply })).toBeUndefined()
-    // 首次回传已认领该代理，之后同代理的其它工具一律拒绝
-    expect(protection({ agent, name: 'ops_bash', arguments: {} })).toContain('禁止执行任何工具')
+    expect(guard({ agent, ...reply })).toContain('禁止执行任何工具')
+    activeLabels.clear()
+    expect(guard({ agent, name: 'ops_bash' })).toContain('禁止执行任何工具')
   })
 
-  it('发给其它 agent 仍然被拒', () => {
-    const protection = guard()
-    const agent = owned('parent-1')
-    protection.own(agent)
-    expect(protection({ agent, name: 'send_message', arguments: { agent_id: 'other', message: '回答' } })).toContain('禁止执行任何工具')
-    expect(protection({ agent, name: 'send_message', arguments: {} })).toContain('禁止执行任何工具')
+  it('即使未净化的白名单直接列出 send_message，也拒绝且不把它列为可用', () => {
+    let allowed = ['send_message', ' send_message ', 'pele_draw']
+    const guard = createAnswerOnlyGuard(labels, undefined, () => allowed)
+    const agent = { session: { header: { id: 'child-1', parentSession: 'parent-1' } } }
+    guard.own(agent)
+    expect(guard({ agent, name: 'pele_draw' })).toBeUndefined()
+    const denial = guard({ agent, ...reply })
+    expect(denial).toContain('pele_draw')
+    expect(denial).not.toContain('send_message')
+    allowed = ['send_message']
+    expect(guard({ agent, ...reply })).toContain('禁止执行任何工具')
   })
 
-  it('没有父会话时不存在回传通道', () => {
-    const protection = guard()
-    const agent = owned()
-    protection.own(agent)
-    expect(protection({ agent, ...reply })).toContain('禁止执行任何工具')
+  it('已认领但没有父会话的旁问也无法调用 send_message', () => {
+    const guard = createAnswerOnlyGuard(labels)
+    const agent = { session: {} }
+    guard.own(agent)
+    expect(guard({ agent, ...reply })).toContain('禁止执行任何工具')
   })
 
-  it('除 send_message 外的工具不被放行', () => {
-    const protection = guard()
-    const agent = owned('parent-1')
-    protection.own(agent)
-    expect(protection({ agent, name: 'read_file', arguments: { agent_id: 'parent-1' } })).toContain('禁止执行任何工具')
-  })
-
-  it('非旁问代理不受影响', () => {
-    const protection = guard()
-    const agent = owned('parent-1')
-    expect(protection({ agent, name: 'read_file', arguments: {} })).toBeUndefined()
-    expect(protection({ agent, name: 'send_message', arguments: { agent_id: 'other' } })).toBeUndefined()
-  })
-
-  it('0.2.2-rc.2+ 支持 send_message({ agent }) 且当父会话为树根时放行 "lead"', () => {
-    const protection = createAnswerOnlyGuard(
-      new Set(['michengai-btw:owned']),
-      () => null,
-      () => [],
-      () => 'lead',
-    )
-    const agent = owned('parent-1')
-    protection.own(agent)
-    expect(protection({ agent, name: 'send_message', arguments: { agent: 'lead', message: '回答' } })).toBeUndefined()
-    expect(protection({ agent, name: 'send_message', arguments: { agent: 'parent-1', message: '回答' } })).toBeUndefined()
-    expect(protection({ agent, name: 'send_message', arguments: { agent: 'other', message: '回答' } })).toContain('禁止执行任何工具')
-  })
-
-  it('二级子代理触发旁问时，绝不把 "lead" 误放行给祖父/树根', () => {
-    const protection = createAnswerOnlyGuard(
-      new Set(['michengai-btw:owned']),
-      () => null,
-      () => [],
-      () => 'worker',
-    )
-    const agent = owned('worker-session-id')
-    protection.own(agent)
-    expect(protection({ agent, name: 'send_message', arguments: { agent: 'lead', message: '越权' } })).toContain('禁止执行任何工具')
-    expect(protection({ agent, name: 'send_message', arguments: { agent: 'worker', message: '回答' } })).toBeUndefined()
-    expect(protection({ agent, name: 'send_message', arguments: { agent: 'worker-session-id', message: '回答' } })).toBeUndefined()
-  })
-
-  it('同时传入 agent 与 agent_id 且值不一致时一律拒绝', () => {
-    const protection = createAnswerOnlyGuard(
-      new Set(['michengai-btw:owned']),
-      () => null,
-      () => [],
-      () => 'lead',
-    )
-    const agent = owned('parent-1')
-    protection.own(agent)
-    expect(protection({ agent, name: 'send_message', arguments: { agent: 'lead', agent_id: 'other', message: '回答' } })).toContain('禁止执行任何工具')
-    expect(protection({ agent, name: 'send_message', arguments: { agent: 'parent-1', agent_id: 'parent-1', message: '回答' } })).toBeUndefined()
-  })
-
-  it('parentNameOfFromContext 保留 subagents 的 this 上下文，并安全区分直接父会话与树根', () => {
-    const rootAgent = { id: 'root-1' }
-    const workerAgent = { id: 'worker-1' }
-    const btwFromRoot = { id: 'btw-1', session: { header: { parentSession: 'root-1' } } }
-    const btwFromWorker = { id: 'btw-2', session: { header: { parentSession: 'worker-1' } } }
-    const subagents = {
-      tag: 'bound',
-      namesOf(this: { tag: string }, agent: object) {
-        if (this.tag !== 'bound') throw new Error('lost this')
-        if (agent === btwFromRoot) return { self: 'agent-1', parent: 'lead' }
-        if (agent === btwFromWorker) return { self: 'worker/agent-1', parent: 'worker' }
-        throw new Error('not resident')
-      },
-      rootOf(this: { tag: string }, agent: object) {
-        if (this.tag !== 'bound') throw new Error('lost this')
-        if (agent === btwFromRoot || agent === btwFromWorker) return rootAgent
-        return agent
+  it('主会话和非旁问子代理不受影响，且不读取旁问白名单', () => {
+    const guard = createAnswerOnlyGuard(labels, undefined, () => { throw new Error('不应为非旁问读取白名单') })
+    const main = { session: { header: { id: 'parent-1' } } }
+    const other = {
+      session: {
+        header: { id: 'other-1', parentSession: 'parent-1' },
+        snapshotEvents: () => [{ type: 'subagent/descriptor', data: { label: 'other' } }],
       },
     }
-    const parentNameOf = parentNameOfFromContext({ get: (name: string) => name === 'subagents' ? subagents : undefined })
-    expect(parentNameOf?.(btwFromRoot, 'root-1')).toBe('lead')
-    expect(parentNameOf?.(btwFromWorker, 'worker-1')).toBe('worker')
-    // namesOf 抛错时回退 rootOf：只有 root.id === parentSession 且 root !== agent 才返回 'lead'
-    const fallbackOnlyRoot = { id: 'btw-3', session: { header: { parentSession: 'root-1' } } }
-    const subagentsFallback = {
-      tag: 'bound',
-      namesOf() { throw new Error('not resident') },
-      rootOf(this: { tag: string }, agent: object) {
-        if (this.tag !== 'bound') throw new Error('lost this')
-        if (agent === fallbackOnlyRoot || agent === btwFromWorker) return rootAgent
-        return agent
-      },
-    }
-    const fallbackResolver = parentNameOfFromContext({ get: (name: string) => name === 'subagents' ? subagentsFallback : undefined })
-    expect(fallbackResolver?.(fallbackOnlyRoot, 'root-1')).toBe('lead')
-    expect(fallbackResolver?.(btwFromWorker, 'worker-1')).toBeUndefined()
+    expect(guard({ agent: main, ...reply })).toBeUndefined()
+    expect(guard({ agent: other, ...reply })).toBeUndefined()
+    expect(guard({ agent: other, name: 'read_file' })).toBeUndefined()
   })
 })

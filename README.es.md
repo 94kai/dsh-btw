@@ -6,7 +6,7 @@
 
 # DSH BTW
 
-**Preguntas secundarias rápidas en la sesión actual de DeepSeek Harness: solo responde, no ejecuta herramientas**
+**Pregunte en DeepSeek Harness, continúe en la misma burbuja y pegue los intercambios completados en el borrador del chat principal.**
 
 [简体中文](README.zh-CN.md) · [English](README.en.md) · [日本語](README.ja.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Русский](README.ru.md) · [Português](README.pt.md)
 
@@ -23,11 +23,11 @@
 ## Características principales
 
 - **Preguntas con contexto**: explique conceptos, resuma conclusiones o responda dudas puntuales sobre la conversación actual.
-- **Solo responde, no ejecuta**: no lee archivos nuevos, no navega por la red, no ejecuta comandos ni modifica código.
+- **Por defecto solo responde**: no lee archivos nuevos, no navega por la red, no ejecuta comandos ni modifica código.
 - **Burbuja de respuesta independiente**: admite Markdown, fórmulas matemáticas, copiar, contraer, expandir y cerrar. Puede ver múltiples respuestas simultáneamente.
-- **No interrumpe la tarea principal**: las preguntas secundarias se responden por separado y no se agregan a la conversación principal por defecto.
-- **Reenvío bajo petición**: si desea la conclusión en el chat principal, solicite expresamente en la pregunta «enviar la respuesta al chat principal»; se utilizará `send_message` para enviar una respuesta completa y autosuficiente. No se reenviará si no se solicita.
-- **Cancelación en cualquier momento**: cerrar la burbuja mientras responde cancela inmediatamente esa pregunta secundaria.
+- **Continúe en la misma burbuja**: cada burbuja reanuda su propia sesión secundaria. Otro `/btw` abre una burbuja sin el historial de las demás.
+- **Pegue el hilo en el borrador**: **Pegar el hilo en el chat principal** añade en orden los intercambios completados de la burbuja, sin sustituir el borrador ni enviarlo. También puede copiar las respuestas de una en una.
+- **Detenga solo el turno actual**: detener una respuesta de seguimiento conserva las respuestas anteriores. Cerrar la burbuja elimina el tema completo.
 - **Internacionalización completa y temas**: sigue el tema claro u oscuro de DSH. Ofrece compatibilidad nativa con los 8 idiomas oficiales (español, inglés, chino, japonés, francés, alemán, ruso y portugués).
 
 ## Capturas de pantalla
@@ -46,13 +46,13 @@ Escriba `/` y seleccione `btw` en Comandos, o escriba directamente `/btw su preg
 
 ### Burbujas de respuesta independientes
 
-Cada consulta se muestra en su propia burbuja, con botones en la esquina superior derecha para copiar, contraer/expandir o cerrar.
+Cada burbuja reúne las preguntas y respuestas de un tema. Puede contraer o cerrar la burbuja completa.
 
 ![Múltiples burbujas de respuesta con controles](https://raw.githubusercontent.com/MichengAI/dsh-btw/2d8dd7752cec1b29dd705969eaa932635ba0bf4f/assets/screenshots/btw-bubbles.png)
 
 ### Configuración de preguntas secundarias
 
-Abra **Plugins**, seleccione `@michengai/dsh-btw` y encontrará el formulario de configuración directamente en la página de detalles: herramientas permitidas e instrucciones personalizadas.
+Abra **Plugins** y seleccione `@michengai/dsh-btw` para configurar las herramientas permitidas y el estilo de respuesta en la página de detalles. El campo del prompt muestra el estilo integrado y se puede editar directamente.
 
 ![Formulario de configuración en la página de detalles](assets/screenshots/btw-settings-panel.png)
 
@@ -92,7 +92,19 @@ Si desea utilizar la estación de trabajo de escritorio, descargue [DSH Codex De
 
 Los siguientes comandos usan el perfil `web`. Adáptelo a su entorno según corresponda. Desactive otros plugins que proporcionen el comando `/btw` antes de la instalación.
 
-### Instalación mediante un agente (Recomendado)
+### Instalar desde el código fuente
+
+Ejecute estos comandos desde la raíz del repositorio (donde está `package.json`):
+
+```sh
+npm ci --ignore-scripts
+npm run build
+dsh plugin --profile web add . --ignore-scripts
+```
+
+También puede introducir la ruta absoluta del proyecto compilado en **Plugins → Añadir plugin** en DSH. `@latest` instala la versión de npm, sin cambios locales sin publicar.
+
+### Instalar desde npm mediante un agente
 
 Envíe el siguiente mensaje a cualquier agente capaz de ejecutar comandos de terminal local:
 
@@ -100,7 +112,7 @@ Envíe el siguiente mensaje a cualquier agente capaz de ejecutar comandos de ter
 Instale el plugin de DSH @michengai/dsh-btw en el perfil web local ejecutando: dsh plugin --profile web add @michengai/dsh-btw@latest --registry=https://registry.npmjs.org/. Tras la instalación, ejecute dsh --profile web --dump-config para comprobar que incluye michengai-btw y explíqueme cómo recargar DSH y comenzar a usarlo.
 ```
 
-### Instalación manual desde npm
+### Instalar desde npm manualmente
 
 ```powershell
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -122,7 +134,7 @@ En hosts anteriores a `0.2.2-rc.1` (incluyendo las series 0.2.0 y 0.2.1), la ins
 Seleccione texto en el cuerpo de un mensaje de la conversación y elija «Preguntar sobre este texto» en la barra flotante superior. Ingrese su duda y presione Enter o pulse «Explicar esto». Shift+Enter para salto de línea, Esc para cancelar. La respuesta se mostrará en una burbuja independiente de BTW, permitiendo desplegar la cita original.
 
 - Admite párrafos convencionales, listas y bloques de código; hasta 8.000 unidades de código UTF-16 por selección (incluidos espacios en blanco). Si se supera el límite se avisará sin truncar el texto.
-- La cita se fija al seleccionarla y no cambiará aunque el mensaje continúe generándose. El resto del contexto utiliza el contenido finalizado en el chat principal al momento del envío.
+- La cita se fija al seleccionarla y no cambiará aunque el mensaje continúe generándose. El resto del contexto proviene del chat principal en el momento del envío.
 - No ocupa ni limpia el borrador del cuadro de entrada principal; las selecciones entre múltiples mensajes, en cuadros de entrada o en salidas de herramientas no mostrarán este menú.
 - La barra también ofrece «Añadir a la conversación», agregando la cita al borrador actual y enfocando el cuadro de entrada sin enviarla automáticamente. Durante el envío de mensajes la adición se suspende. El clic derecho conserva el menú nativo del navegador.
 - Admite selecciones mediante teclado dentro del elemento de texto; al soltar Shift se enfoca la barra flotante. Los navegadores sin soporte de Popover API recurren a una capa fija (fixed), que puede verse afectada por recortes de diseño del host.
@@ -137,43 +149,51 @@ En una conversación con contexto previo introduzca:
 /btw Resume la solución anterior en una sola frase
 ```
 
+Si el host de DSH admite atajos, en macOS **⌘⌥Y** abre por defecto un cuadro de consulta separado. Enter envía la pregunta, Shift+Enter inserta un salto de línea y Esc cancela. El borrador principal no cambia. Busque `BTW` en los ajustes de atajos para cambiar la combinación.
+
 | Objetivo | Acción |
 | --- | --- |
 | Hacer una pregunta secundaria | Escriba `/btw su pregunta` y envíe, o elija `btw` en el menú `/` |
 | Ver la respuesta | Espere a que la burbuja independiente sobre el cuadro de entrada devuelva la respuesta |
-| Copiar la respuesta | Pulse el icono de copia en la esquina superior derecha de la burbuja |
+| Hacer una pregunta de seguimiento | Escríbala al pie de la misma burbuja. Enter o **Seguir preguntando** la envía; Shift+Enter inserta un salto de línea. |
+| Copiar la respuesta | Pulse el botón de copia de esa respuesta. |
+| Pegar el hilo en el borrador | Pulse **Pegar el hilo en el chat principal** en la parte superior de la burbuja. Solo se añaden los intercambios completados. El borrador existente se conserva y puede editarlo antes de enviarlo manualmente. |
 | Contraer o expandir | Pulse el icono de pliegue o despliegue en la esquina superior derecha |
-| Cancelar la consulta | Cierre la burbuja durante la generación (no cancela la tarea principal) |
+| Detener el turno actual | Pulse **Detener respuesta**. Una vez detenida la respuesta de seguimiento, podrá consultar las respuestas anteriores y seguir preguntando. Si detiene el primer turno antes de recibir respuesta, la burbuja se cierra. Si no se logra detener la respuesta, puede volver a intentarlo. |
 | Cerrar la burbuja | Cierre las burbujas finalizadas |
-| Continuar preguntando | Vuelva a escribir `/btw su pregunta`; cada consulta es totalmente independiente |
 
-Si necesita ejecutar comandos, modificar código o continuar la tarea principal, envíela a través de la conversación ordinaria. BTW solo puede responder basándose en el contexto existente.
+Los intercambios se pegan en el orden de las preguntas. En cada par se añaden los rótulos en negrita **Pregunta** y **Respuesta** sobre el Markdown original. No se pegan los turnos sin respuesta, fallidos o detenidos ni las citas que se muestran por separado. Puede pegar el hilo aunque la burbuja esté contraída.
+
+Si necesita ejecutar comandos, modificar código o continuar la tarea principal, use la conversación ordinaria. De forma predeterminada, BTW solo responde a partir del contexto existente.
 
 BTW solo acepta texto. Si el cuadro de entrada incluye imágenes o archivos adjuntos, rechazará la pregunta secundaria conservando el texto y los adjuntos; retire los archivos e inténtelo de nuevo.
 
-### Instrucciones de uso
+### Contexto de seguimiento y recuperación tras recargar
 
-- Cada consulta secundaria es independiente y toma como referencia el contenido ya completado de la sesión principal en el momento de preguntar; no incluye respuestas en generación ni consultas secundarias previas.
-- Las burbujas no se conservan tras refrescar la página; copie con antelación las respuestas que necesite conservar.
+- La primera pregunta de una burbuja nueva usa la bifurcación nativa de DSH para crear una sesión secundaria persistente con un identificador fijo, a partir del chat principal en ese momento. En cada seguimiento, la fábrica de agentes del host recupera el historial de esa sesión por el mismo identificador. Al finalizar la respuesta se libera la instancia. No se vuelve a bifurcar el chat principal ni se reenvían los intercambios anteriores. La cita original se conserva; el seguimiento no incorpora automáticamente los mensajes más recientes del chat principal ni los intercambios de otras burbujas, y se aplica la ventana de contexto habitual del host.
+- La primera pregunta lleva el encabezado **Pregunta secundaria actual del usuario:**. Al reanudar la misma sesión secundaria, el mensaje del usuario contiene solo el texto original de la pregunta de seguimiento. BTW aporta por separado las reglas fijas, el estilo de respuesta y los permisos de herramientas en el contexto de ejecución de la sesión secundaria, sin modificar el historial heredado del chat principal, el prompt del sistema ni las definiciones de herramientas.
+- Al alcanzar 50 intercambios completados o un millón de unidades de código UTF-16, conserve la burbuja y abra otro tema con `/btw`.
+- Tras recargar la misma conversación en la misma pestaña, se pueden recuperar los intercambios completados desde `sessionStorage`. El espacio es limitado: tienen prioridad las burbujas que siguen abiertas y han recibido respuestas recientemente. No se reenvían solicitudes que estuvieran en curso. Cerrar una burbuja elimina su copia local; no hay sincronización entre dispositivos.
+- Para que funcionen las burbujas, el host debe guardar las sesiones de forma persistente. Si una sesión secundaria ya establecida no se puede restaurar, BTW no crea otra con el historial parcial del navegador. Puede pegar los intercambios anteriores en el borrador y abrir una nueva burbuja con `/btw` para continuar.
+- Si una burbuja solo tiene la copia local de la versión de prueba anterior, el primer seguimiento tras actualizar usa los intercambios completados recientes como referencia para crear una sesión secundaria: hasta 8 turnos y 16.000 unidades de código UTF-16 en total. Después, BTW reanuda el historial de esa sesión sin volver a enviar esos intercambios.
 
 ## Configuración
 
-Las siguientes dos opciones son opcionales. Si ambas se dejan vacías se mantendrá el comportamiento predeterminado de fábrica: solo respuestas de texto plano con el prompt integrado.
+Ambos campos son opcionales. Por defecto, las respuestas usan el estilo integrado y no se puede invocar ninguna herramienta.
 
 Abra **Plugins**, busque `@michengai/dsh-btw` y pulse en **Configuración**. La ubicación de la página coincide con la de `dsh-subagent-default-model`.
 
 | Parámetro | Función |
 | --- | --- |
-| **Herramientas permitidas** | Nombres de herramientas que la consulta secundaria puede invocar además de `send_message`, uno por línea (ej. `pele_draw`). Vacío restringe a solo texto (valor predeterminado). |
-| **Prompt personalizado** | Sustituye el prompt integrado. El cuadro ya está precargado con el texto original para editarlo directamente; guardar sin cambios restaura el valor por defecto. |
+| **Herramientas permitidas** | Los administradores pueden autorizar herramientas explícitamente, una por línea (por ejemplo, `pele_draw`). No se pueden invocar las que no figuren en la lista. |
+| **Prompt personalizado** | Solo sustituye el estilo de respuesta integrado. Edite el texto precargado o guarde el texto original para restaurar el valor predeterminado. |
 
 Instrucciones:
 
-- La lista blanca solo amplía el alcance de lo que la consulta secundaria puede invocar, sin restringir jamás el chat principal; indicar herramientas inexistentes equivale a no permitir nada.
-- `send_message` no puede incluirse en la lista blanca. El reenvío al chat principal solo se permite hacia la sesión padre propia de la consulta secundaria, y la lista blanca no puede transformarlo en «enviar a cualquier agente».
-- El prompt personalizado solo sustituye el prefijo de instrucciones; las aclaraciones sobre permisos de herramientas y canales de retorno se añaden siempre al final para evitar interpretaciones erróneas del modelo.
+- La lista solo afecta a las preguntas secundarias, no al chat principal. Añadir un nombre de herramienta que no existe no hace que esté disponible.
+- `send_message` está bloqueado en todos los turnos, aunque figure en la lista. BTW no reenvía los intercambios automáticamente. Para llevar los intercambios completados al chat principal, pulse **Pegar el hilo en el chat principal** para añadirlos al borrador y envíelo manualmente.
+- El prompt personalizado no puede cambiar las reglas fijas de las preguntas secundarias ni los permisos de herramientas.
 - Las modificaciones surten efecto en la siguiente consulta secundaria sin requerir recargar el plugin.
-- Dado que las herramientas permitidas se detallan en el texto de permisos, ampliar la lista blanca altera el prompt de la consulta. Al formar parte del mensaje final del usuario, las definiciones de herramientas y el prompt del sistema permanecen idénticos byte a byte con la sesión principal, sin perjudicar la reutilización de la cache de prompts (prompt cache).
 
 ### Ejemplo: dibujar diagramas en consultas secundarias
 
@@ -210,11 +230,9 @@ npm run check
 
 `npm run check` ejecuta la comprobación de tipos, las pruebas y la compilación.
 
-La línea base de desarrollo y compilación es `0.2.2-rc.3`. `npm run test:compat` compila con dicha línea base y ejecuta el conjunto de pruebas en cada una de las versiones de host aisladas. Los modelos emplean adaptadores de prueba. Las pruebas de componentes DOM no sustituyen la verificación real en navegadores.
+`npm run test:compat` compila con las dependencias de desarrollo fijadas y prueba el paquete en versiones aisladas del host. Las pruebas usan un adaptador de modelo y un entorno DOM, no un navegador ni un modelo reales.
 
 Tanto GitHub como npm contienen el directorio `lib` ejecutable; tras modificar el código fuente ejecute `npm run build` antes de realizar una confirmación (commit).
-
-Para instalar desde el código fuente ejecute `dsh plugin --profile web add . --ignore-scripts` en el directorio del proyecto y recargue DSH.
 
 ## Licencia
 

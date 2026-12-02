@@ -12,6 +12,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { describe, expect, it } from 'vitest'
 import * as sourcePlugin from '../src/index'
+import { translate } from '../src/locales'
 import { RUN_COMMAND } from '../src/shared'
 import { setupHostTools } from './host-tools-fixture'
 
@@ -129,15 +130,15 @@ describe('继承父会话包含工具调用时的旁问隔离与反污染约束'
       expect(subagentHasToolCall).toBe(true)
       expect(subagentHasToolResult).toBe(true)
 
-      // 3. 验证修复：子代理用户提问消息中，明确注入了反工具负向约束
+      // 3. 题目与固定规则分开；主会话旧工具历史只是参考。
       const userMessages = subagentRequest.messages.filter(m => m.role === 'user')
       const targetUserMsg = userMessages.find(m => JSON.stringify(m.content).includes('刚刚的 debug 是什么意思？'))
-      const targetUserText = JSON.stringify(targetUserMsg?.content)
-      expect(targetUserText).toContain('严禁尝试发起其它工具调用或输出 <tool_call> 等调用标记')
-      // 唯一的例外是发回父会话的 send_message，其余工具一律拒绝。
-      expect(targetUserText).toContain('除 send_message 之外任何工具调用都会被拒绝')
-
-      console.log('【验证 1 成功】子代理在继承工具历史的同时，最新 Prompt 已注入最高权重的禁止工具约束！')
+      const t = translate()
+      expect(targetUserMsg?.content.at(-1)).toEqual({ type: 'text', text: `${t('agent.currentQuestion')}\n刚刚的 debug 是什么意思？` })
+      const context = userMessages.find(m => JSON.stringify(m.content).includes(t('agent.bubblePolicy')))
+      expect(context?.source).toMatchObject({ kind: 'runtime-context' })
+      expect(JSON.stringify(context)).toContain(t('agent.toolsDenied'))
+      expect(JSON.stringify(context)).not.toContain('刚刚的 debug 是什么意思？')
 
       await plugin.dispose()
     } finally {

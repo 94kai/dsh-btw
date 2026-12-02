@@ -12,6 +12,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { expect, it } from 'vitest'
 import * as sourcePlugin from '../src/index'
+import { translate } from '../src/locales'
 import { CLOSE_COMMAND, RUN_COMMAND } from '../src/shared'
 import { setupHostTools } from './host-tools-fixture'
 
@@ -71,8 +72,12 @@ it('真实 fork 继承已完成上下文、独立回答并可取消，主任务�
     expect(JSON.stringify(request.messages)).toContain('主任务背景')
     expect(JSON.stringify(request.messages)).toContain('旁问专属问题')
     expect(JSON.stringify(request.messages)).toContain('选中时固定的正文片段')
-    // 旁问说明位于提问消息内（种子之后），宿主的 subagent:delegation 运行时上下文追加在最末。
-    expect(JSON.stringify(request.messages.find(m => JSON.stringify(m).includes('旁问专属问题')))).toContain('一次性旁问')
+    const t = translate()
+    const sideQuestion = request.messages.find(m => JSON.stringify(m).includes('旁问专属问题'))
+    expect(sideQuestion?.content.at(-1)).toMatchObject({ type: 'text', text: expect.stringContaining(`${t('agent.currentQuestion')}\n旁问专属问题`) })
+    expect(JSON.stringify(sideQuestion)).not.toContain(t('agent.bubblePolicy'))
+    const policyMessage = request.messages.find(m => m.role === 'user' && JSON.stringify(m.content).includes(t('agent.bubblePolicy')))
+    expect(policyMessage).toMatchObject({ role: 'user', source: { kind: 'runtime-context' } })
     // 不改系统提示与工具定义：与主会话最近一次请求一致，复用 prompt cache。
     const parentRequest = adapter.requests[0]!
     expect(JSON.stringify(request.tools ?? [])).toBe(JSON.stringify(parentRequest.tools ?? []))
@@ -97,7 +102,7 @@ it('真实 fork 继承已完成上下文、独立回答并可取消，主任务�
   } finally { await ctx.fiber.dispose() }
 }, 15_000)
 
-it('真实宿主下旁问回传 send_message 只放行直接父会话并防二级子代理越权 "lead"', async () => {
+it('真实宿主下旁问禁止 send_message，即使显式要求回传或传入正确的直接父会话', async () => {
   const ctx = new Context()
   try {
     new MemoryWorkingDirectory(ctx)
@@ -163,14 +168,14 @@ it('真实宿主下旁问回传 send_message 只放行直接父会话并防二�
             return
           }
           if (nestedBtwStep === 2) {
-            // 发给直接父代理 'worker' 必须放行！
-            const c2 = ToolCallId('call-worker-ok')
+            // 即使目标是这个旁问的直接父代理，也不能发送。
+            const c2 = ToolCallId('call-worker-denied')
             yield { type: 'block-start', index: 0, blockType: 'tool-call' }
             yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: c2, name: 'send_message', arguments: JSON.stringify({ agent: 'worker', message: '直接父结论' }) } }
             yield { type: 'finish', reason: { kind: 'tool-calls' } }
             return
           }
-          const text = '已回传给worker'
+          const text = '二级旁问只留在本窗'
           yield { type: 'block-start', index: 0, blockType: 'text' }
           yield { type: 'block-end', index: 0, block: { type: 'text', text } }
           yield { type: 'finish', reason: { kind: 'stop' } }
@@ -201,14 +206,14 @@ it('真实宿主下旁问回传 send_message 只放行直接父会话并防二�
             return
           }
           if (rootBtwStep === 2) {
-            const c2 = ToolCallId('call-good')
+            const c2 = ToolCallId('call-parent-denied')
             const goodArgs = isModernSubagent ? { agent: 'lead', message: '根结论' } : { agent_id: 'btw-reply-root', message: '根结论' }
             yield { type: 'block-start', index: 0, blockType: 'tool-call' }
             yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: c2, name: 'send_message', arguments: JSON.stringify(goodArgs) } }
             yield { type: 'finish', reason: { kind: 'tool-calls' } }
             return
           }
-          const text = '已回传给根会话'
+          const text = '根会话的旁问只留在本窗'
           yield { type: 'block-start', index: 0, blockType: 'text' }
           yield { type: 'block-end', index: 0, block: { type: 'text', text } }
           yield { type: 'finish', reason: { kind: 'stop' } }
@@ -227,18 +232,17 @@ it('真实宿主下旁问回传 send_message 只放行直接父会话并防二�
 
     const bundle = new URL('../lib/index.js', import.meta.url).href
     const implementation = process.env.DSH_BTW_BUNDLE === '1' ? await import(/* @vite-ignore */ bundle) as typeof sourcePlugin : sourcePlugin
-    const plugin = ctx.plugin(implementation)
+    const plugin = ctx.plugin(implementation, { allowedTools: ['send_message'] })
     await plugin.await()
 
-    // 1. 根会话旁问回传验证
-    const resRoot = await ctx.commands.execute(parent, `/${RUN_COMMAND} ${JSON.stringify({ id: 'reply-root-1', question: '根会话要求回传' })}`, [], new AbortController().signal)
-    expect(resRoot?.result).toMatchObject({ kind: 'success', text: '已回传给根会话' })
+    const baseline = JSON.stringify(parent.session.deriveMessages())
+    // 普通命令行入口也不能绕过首问守卫。
+    const resRoot = await ctx.commands.execute(parent, '/btw 根会话要求回传', [], new AbortController().signal)
+    expect(resRoot?.result).toMatchObject({ kind: 'success', text: '根会话的旁问只留在本窗' })
     await parent.whenIdle()
-    expect(delivered).toHaveLength(1)
-    expect(delivered[0]).toMatchObject({
-      target: isModernSubagent ? 'lead' : 'btw-reply-root',
-      message: '根结论',
-    })
+    expect(rootBtwStep).toBe(3) // 两次真实工具调用都由宿主执行层接住，再给出文字回答。
+    expect(delivered).toEqual([])
+    expect(JSON.stringify(parent.session.deriveMessages())).toBe(baseline)
 
     // 2. 0.2.2-rc.2+ 二级子代理旁问防越权验证
     if (isModernSubagent) {
@@ -254,11 +258,10 @@ it('真实宿主下旁问回传 send_message 只放行直接父会话并防二�
       const workerAgent = ctx.agents.get(workerAct.childId)!
       expect(workerAgent).toBeDefined()
       const resNested = await ctx.commands.execute(workerAgent, `/${RUN_COMMAND} ${JSON.stringify({ id: 'reply-nested-1', question: '二级子代理要求回传' })}`, [], new AbortController().signal)
-      expect(resNested?.result).toMatchObject({ kind: 'success', text: '已回传给worker' })
-      // 只有直接发给 worker 的那一次被放行，发给 lead（祖父）被拦下
-      expect(delivered).toHaveLength(2)
-      expect(delivered[1]).toMatchObject({ target: 'worker', message: '直接父结论' })
-      expect(JSON.stringify([...workerAgent.inbox.nextStep, ...workerAgent.inbox.nextTurn, ...workerAgent.session.deriveMessages()])).toContain('直接父结论')
+      expect(resNested?.result).toMatchObject({ kind: 'success', text: '二级旁问只留在本窗' })
+      expect(nestedBtwStep).toBe(3)
+      expect(delivered).toEqual([])
+      expect(JSON.stringify([...workerAgent.inbox.nextStep, ...workerAgent.inbox.nextTurn, ...workerAgent.session.deriveMessages()])).not.toContain('直接父结论')
       expect(JSON.stringify(parent.session.deriveMessages())).not.toContain('越权祖父')
       releaseWorker()
       await workerAct.result

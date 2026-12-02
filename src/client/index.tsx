@@ -12,10 +12,13 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { MessageCircle } from 'lucide-react'
 import { CLOSE_COMMAND, DEFAULT_TIMEOUT_MS, INTERNAL_COMMANDS, JOB_ROUTE_PATH, QUERY_COMMAND, RUN_COMMAND, type SideJobStatus, type SideResult } from '../shared'
-import { BubbleStore, SideRequestNotStartedError } from './bubbles'
+import { BubbleStore, SideRequestNotStartedError, type SideTransport } from './bubbles'
 import { BubbleDock } from './BubbleView'
+import { loadCompletedBubbles, saveCompletedBubbles, tabStorage } from './bubble-cache'
+import { appendTranscriptToDraft } from './composer'
 import { QuoteStore } from './quotes'
 import { SelectionAsk } from './SelectionAsk'
+import { createShortcutTargets, registerBtwShortcut, type ShortcutRegistry } from './shortcut'
 import { CSS } from './styles'
 import { createQuoteTriggerSource } from './trigger-source'
 import { quoteUserTextRule, QuoteUserTextNode } from './user-quote-chip'
@@ -116,6 +119,7 @@ function attachOfficialBtw(commandUi: unknown, claim: (sessionId: string) => Pic
 
 export function apply(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, LOCALE_DICTIONARIES))
+  const shortcutTargets = createShortcutTargets()
   const t = ctx.locale.bind(NS)
   const slots = ctx.get('slots') as SlotRegistry
   const remote = ctx.get('remote') as TypertClientRemote
@@ -220,9 +224,9 @@ export function apply(ctx: Context): void {
     throw new Error(t('error.timeout'))
   }
 
-  const runWithRecovery = async (session: string, id: string, question: string, signal: AbortSignal, reference?: string): Promise<SideResult> => {
+  const runWithRecovery: SideTransport['run'] = async (session, id, question, signal, reference, thread) => {
     try {
-      return await execute(session, `/${RUN_COMMAND} ${JSON.stringify({ id, question, reference, locale: normalizeLocale(t('locale.id')) })}`, signal)
+      return await execute(session, `/${RUN_COMMAND} ${JSON.stringify({ id, question, reference, ...thread, locale: normalizeLocale(t('locale.id')) })}`, signal)
     } catch (error) {
       if (signal.aborted) throw error
       if (error instanceof SideRequestNotStartedError) throw error
@@ -230,10 +234,11 @@ export function apply(ctx: Context): void {
     }
   }
 
+  const cache = tabStorage()
   const store = new BubbleStore({
-    run: (session, id, question, signal, reference) => runWithRecovery(session, id, question, signal, reference),
+    run: runWithRecovery,
     close: (session, id) => execute(session, `/${CLOSE_COMMAND} ${id}`),
-  }, t)
+  }, t, loadCompletedBubbles(cache))
   const quoteStore = new QuoteStore()
 
   const claim = (sessionId: SessionId): PickOutcome => ({ claim: {
@@ -328,6 +333,17 @@ export function apply(ctx: Context): void {
   }
 
   if (typeof ctx.inject === 'function') {
+    ctx.inject(['shortcuts', 'layout', 'uiSession'], scope => {
+      const shortcuts = scope.get('shortcuts') as ShortcutRegistry
+      const layout = scope.get('layout') as { panelInfo?: { getSnapshot(): { activePanelId: string | null } } }
+      const uiSession = scope.get('uiSession') as { adapter?: { current?: { getSnapshot(): { key?: unknown } } } }
+      if (typeof shortcuts?.register !== 'function' || !layout?.panelInfo || !uiSession?.adapter?.current) return
+      scope.effect(() => registerBtwShortcut(shortcuts, t, () => {
+        if (layout.panelInfo?.getSnapshot()?.activePanelId !== null) return undefined
+        const key = uiSession.adapter?.current?.getSnapshot()?.key
+        return typeof key === 'string' && key && !isSubagent(key) ? key : undefined
+      }, shortcutTargets))
+    })
     ctx.inject(['commandUi'], scope => attachOfficialBtw(scope.get('commandUi'), sessionId => claim(sessionId as SessionId), t, isSubagent))
     ctx.inject(['inputTriggers'], scope => {
       const off = registerTriggerSource(scope.get('inputTriggers'))
@@ -358,23 +374,42 @@ export function apply(ctx: Context): void {
     ;(document.head ?? document.documentElement).append(style)
     return () => style.remove()
   })
-  ctx.effect(() => () => store.dispose())
+  ctx.effect(() => {
+    const stopSaving = store.subscribe(() => saveCompletedBubbles(cache, store.getSnapshot()))
+    // 插件卸载只清理执行中的资源；和用户手动关闭气泡不同，不应抹掉标签页里的问答。
+    return () => { stopSaving(); return store.dispose() }
+  })
 
-  function Dock(props: PropsRuntime<'conversation.input.dock'> & { t: BtwTranslate }): React.JSX.Element {
-    const session = (ctx.get('sessions') as unknown as ISessions).scope(props.session.sessionId)
+  function Dock(props: PropsRuntime<'conversation.input.dock'> & {
+    t: BtwTranslate
+    useAccess?(action: 'commands/execute'): boolean
+  }): React.JSX.Element {
+    const id = props.session.sessionId
+    const isMain = !props.session.subagent && !isSubagent(id)
+    const session = isMain ? sessions.scope(id) : undefined
+    const input = session && ctx.conversation.input.for(session)
+    const binding = session && sessions.binding?.(id)
+    const canExecute = props.useAccess?.('commands/execute') === true
+    const registerShortcutOpen = session && !props.session.removed && canExecute ? shortcutTargets.register : undefined
+    const onInsert = input && binding ? (transcript: string) => {
+      appendTranscriptToDraft(input, transcript, text => ctx.conversation.input.requestDraftInitialization(binding, {
+        prompt: text, whenDraftExists: 'append',
+      }), props.t)
+    } : undefined
 
     return (
       <>
-        {!props.session.subagent && !isSubagent(props.session.sessionId) && (
+        {isMain && (
           <SelectionAsk
-            key={props.session.sessionId}
+            key={id}
             store={store}
-            sessionId={props.session.sessionId}
+            sessionId={id}
             t={props.t}
-            input={session ? ctx.conversation.input.for(session) : undefined}
+            input={input}
+            registerShortcutOpen={registerShortcutOpen}
           />
         )}
-        <BubbleDock store={store} sessionId={props.session.sessionId} t={props.t} />
+        <BubbleDock store={store} sessionId={id} t={props.t} allowFollowUp={isMain} onInsert={onInsert} />
       </>
     )
   }

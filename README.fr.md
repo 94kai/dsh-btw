@@ -6,7 +6,7 @@
 
 # DSH BTW
 
-**Posez des questions secondaires dans la session en cours de DeepSeek Harness : répond uniquement, sans exécuter d'outils**
+**Posez vos questions dans DeepSeek Harness, poursuivez dans la même bulle et collez les échanges terminés dans le brouillon principal.**
 
 [简体中文](README.zh-CN.md) · [English](README.en.md) · [日本語](README.ja.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Русский](README.ru.md) · [Português](README.pt.md)
 
@@ -23,11 +23,11 @@
 ## Vue d'ensemble
 
 - **Questions contextuelles** : obtenez l'explication d'un concept, un récapitulatif ou des clarifications sans perdre le fil.
-- **Réponse uniquement, aucune exécution** : ne lit pas de nouveaux fichiers, ne navigue pas sur le web, n'exécute pas de commandes et ne modifie aucun code.
+- **Par défaut, des réponses sans exécution** : ne lit pas de nouveaux fichiers, ne navigue pas sur le web, n'exécute pas de commandes et ne modifie aucun code.
 - **Bulles de réponse indépendantes** : prise en charge du Markdown, des formules mathématiques, de la copie, du repli, du déploiement et de la fermeture. Plusieurs réponses peuvent être consultées simultanément.
-- **N'interrompt pas la tâche principale** : les questions secondaires sont traitées à part et ne sont pas ajoutées à la conversation principale par défaut.
-- **Renvoi sur demande** : demandez explicitement dans votre question de « renvoyer la réponse à la conversation principale » pour que `send_message` transmette une réponse autonome à la session principale. Aucun renvoi n'est effectué sans demande expresse.
-- **Annulation à tout moment** : fermer la bulle pendant la génération annule immédiatement la question secondaire.
+- **Poursuivre dans la même bulle** : chaque bulle reprend sa propre session secondaire. Une nouvelle commande `/btw` ouvre une autre bulle, sans l’historique des autres.
+- **Coller le fil dans le brouillon** : **Coller le fil dans la conversation principale** ajoute les échanges terminés dans l’ordre, sans remplacer le brouillon ni l’envoyer. Vous pouvez toujours copier les réponses une par une.
+- **Arrêter le tour en cours** : arrêter la réponse à une question de suivi conserve les réponses précédentes. Fermer la bulle supprime le sujet entier.
 - **Internationalisation complète & thèmes** : suit le thème clair/sombre de DSH. Les 8 langues officielles (français, anglais, chinois, japonais, espagnol, allemand, russe, portugais) sont prises en charge nativement.
 
 ## Aperçu de l'interface
@@ -46,13 +46,13 @@ Tapez `/` et choisissez `btw` dans le menu des commandes, ou tapez directement `
 
 ### Bulles de réponse autonomes
 
-Chaque question secondaire dispose de sa propre bulle avec des boutons en haut à droite pour copier, réduire/développer et fermer.
+Chaque bulle regroupe les questions et les réponses d’un même sujet. Vous pouvez réduire ou fermer la bulle entière.
 
 ![Bulles de réponse multiples](https://raw.githubusercontent.com/MichengAI/dsh-btw/2d8dd7752cec1b29dd705969eaa932635ba0bf4f/assets/screenshots/btw-bubbles.png)
 
 ### Configuration des questions secondaires
 
-Ouvrez **Plugins**, sélectionnez `@michengai/dsh-btw` pour afficher directement le formulaire de configuration sur la page détaillée : liste blanche des outils et invite personnalisée.
+Ouvrez **Plugins** et sélectionnez `@michengai/dsh-btw` pour régler les outils autorisés et le style de réponse sur la page de détails. Le champ de l’invite affiche le style intégré et peut être modifié directement.
 
 ![Formulaire de configuration du plugin](assets/screenshots/btw-settings-panel.png)
 
@@ -92,7 +92,19 @@ Pour utiliser l'espace de travail sur bureau, téléchargez [DSH Codex Desktop](
 
 Les exemples ci-dessous utilisent le profil `web`. Adaptez-les selon votre environnement. Désactivez tout autre plugin fournissant la commande `/btw` avant l'installation.
 
-### Installation assistée par Agent (Recommandé)
+### Installer depuis le code source
+
+Lancez ces commandes à la racine du dépôt (là où se trouve `package.json`) :
+
+```sh
+npm ci --ignore-scripts
+npm run build
+dsh plugin --profile web add . --ignore-scripts
+```
+
+Vous pouvez aussi saisir le chemin absolu du projet compilé dans **Plugins → Ajouter un plugin** dans DSH. `@latest` installe la version publiée sur npm, sans les modifications locales non publiées.
+
+### Installer depuis npm avec un agent
 
 Transmettez ce message à un agent ayant accès au terminal local :
 
@@ -100,7 +112,7 @@ Transmettez ce message à un agent ayant accès au terminal local :
 Veuillez installer le plugin DSH @michengai/dsh-btw dans le profil web local en exécutant : dsh plugin --profile web add @michengai/dsh-btw@latest --registry=https://registry.npmjs.org/. Après l'installation, exécutez dsh --profile web --dump-config pour confirmer la présence de michengai-btw et expliquez-moi comment recharger DSH et commencer à l'utiliser.
 ```
 
-### Installation manuelle via npm
+### Installer depuis npm manuellement
 
 ```powershell
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -122,7 +134,7 @@ Sur les hôtes antérieurs à `0.2.2-rc.1` (y compris les séries 0.2.0 et 0.2.1
 Sélectionnez du texte dans un message de la conversation et cliquez sur « Poser une question sur ce texte » dans la barre flottante supérieure. Saisissez votre question et appuyez sur Entrée, ou cliquez sur « Expliquer cela ». Shift+Entrée pour un saut de ligne, Échap pour annuler. La réponse s'affiche dans une bulle dédiée BTW et la citation d'origine peut être dépliée.
 
 - Prise en charge des paragraphes ordinaires, listes et blocs de code ; jusqu'à 8 000 unités de code UTF-16 par sélection (espaces compris). Tout dépassement est signalé sans tronquer le texte.
-- La citation est figée lors de la sélection et ne change pas si la réponse continue de se générer. Le reste du contexte s'appuie sur le contenu finalisé au moment de l'envoi.
+- La citation est figée lors de la sélection et ne change pas si la réponse continue de se générer. Le reste du contexte provient de la conversation principale au moment de l’envoi.
 - Ne consomme ni ne vide le brouillon de la zone de saisie principale ; les sélections couvrant plusieurs messages, la zone de saisie ou les retours d'outils n'affichent pas ce menu.
 - La barre propose également « Ajouter à la conversation », ajoutant la citation au brouillon existant et plaçant le focus sur la zone de saisie sans envoi automatique. L'ajout est suspendu pendant l'envoi d'un message. Le clic droit conserve le menu natif du navigateur.
 - Prise en charge des sélections au clavier dans les éléments de texte ; relâcher Shift place le focus sur la barre. Les navigateurs sans support de l'API Popover basculent sur une couche fixe (fixed), susceptible d'être rognée par l'agencement de l'hôte.
@@ -137,43 +149,51 @@ Dans une conversation disposant d'un contexte préalable :
 /btw Résume la solution précédente en une seule phrase
 ```
 
+Si l’hôte DSH prend en charge les raccourcis, **⌘⌥Y** ouvre par défaut une saisie séparée sous macOS. Entrée envoie la question, Maj+Entrée insère un saut de ligne et Échap annule. Le brouillon principal reste intact. Recherchez `BTW` dans les paramètres de raccourcis pour modifier la combinaison.
+
 | Objectif | Action |
 | --- | --- |
 | Poser une question secondaire | Tapez `/btw votre question` et validez, ou choisissez `btw` dans le menu `/` |
 | Consulter la réponse | Attendez l'apparition de la bulle dédiée au-dessus de la saisie |
-| Copier la réponse | Cliquez sur l'icône de copie en haut à droite de la bulle |
+| Poursuivre l’échange | Saisissez votre question en bas de la même bulle. Entrée ou **Poser une question de suivi** l’envoie ; Maj+Entrée insère un saut de ligne. |
+| Copier la réponse | Cliquez sur le bouton de copie de cette réponse. |
+| Coller le fil dans le brouillon | Cliquez sur **Coller le fil dans la conversation principale** en haut de la bulle. Seuls les échanges terminés sont ajoutés. Le brouillon est conservé et reste modifiable avant que vous l’envoyiez vous-même. |
 | Réduire ou développer | Cliquez sur l'icône de pliage ou de dépliage en haut à droite |
-| Annuler la question | Fermez la bulle pendant la génération (la tâche principale continue) |
+| Arrêter le tour en cours | Cliquez sur **Arrêter la réponse**. Une fois la réponse de suivi arrêtée, vous pouvez consulter les réponses précédentes et poser une autre question. Arrêter le premier tour avant toute réponse ferme la bulle. En cas d’échec de l’arrêt, vous pouvez réessayer. |
 | Supprimer la bulle | Fermez les bulles finalisées |
-| Poser une autre question | Tapez à nouveau `/btw votre question` ; chaque question est indépendante |
 
-Pour exécuter des commandes, modifier du code ou poursuivre la tâche principale, utilisez la conversation principale. BTW ne répond que sur la base du contexte existant.
+Les échanges sont collés dans l’ordre des questions. Chaque paire porte les libellés en gras **Question** et **Réponse** au-dessus du Markdown d’origine. Les tours sans réponse, en échec ou arrêtés et les citations affichées séparément ne sont pas collés. Le collage fonctionne même quand la bulle est réduite.
+
+Pour exécuter des commandes, modifier du code ou poursuivre la tâche principale, utilisez la conversation principale. Par défaut, BTW ne répond qu’à partir du contexte existant.
 
 BTW n'accepte que du texte. Si des images ou des fichiers sont attachés à la saisie, la question secondaire est refusée tout en conservant le texte et les pièces jointes ; retirez-les et réessayez.
 
-### Instructions d'utilisation
+### Contexte des questions de suivi et récupération après actualisation
 
-- Chaque question secondaire est autonome et prend comme référence le contenu achevé de la session principale au moment de la demande ; elle n'inclut ni les réponses en cours ni les questions secondaires précédentes.
-- Les bulles ne sont pas conservées après actualisation de la page ; copiez au préalable les réponses que vous souhaitez conserver.
+- À la première question d’une nouvelle bulle, DSH crée une branche native (fork) de la conversation principale telle qu’elle est à cet instant. Cette session secondaire est conservée sous un identifiant stable. Pour chaque question de suivi, la fabrique d’agents de l’hôte restaure le journal de la même session par son identifiant. L’instance est libérée à la fin de la réponse. BTW ne crée pas de nouvelle branche du chat principal et ne renvoie pas les échanges précédents. La citation d’origine reste dans la bulle. Le suivi ne récupère pas automatiquement les messages ajoutés depuis à la conversation principale ni les échanges d’autres bulles ; la fenêtre de contexte habituelle de l’hôte s’applique.
+- La première question est précédée du titre **Question secondaire actuelle de l’utilisateur :**. À la reprise de la même session secondaire, le message de l’utilisateur ne contient que le texte original de sa question de suivi. BTW fournit séparément les règles fixes, le style de réponse et les autorisations des outils dans le contexte d’exécution de la session secondaire, sans modifier l’historique hérité de la conversation principale, l’invite système ni les définitions des outils.
+- Au bout de 50 échanges terminés ou d’un million d’unités de code UTF-16, gardez la bulle ouverte et lancez un nouveau sujet avec `/btw`.
+- Après actualisation, la même conversation dans le même onglet peut retrouver les échanges terminés dans `sessionStorage`. L’espace étant limité, la priorité va aux bulles encore ouvertes ayant reçu des réponses récemment. Les demandes en cours ne sont pas renvoyées. Fermer une bulle efface sa sauvegarde ; il n’y a pas de synchronisation entre appareils.
+- Les bulles nécessitent l’enregistrement persistant des sessions côté hôte. Si une session secondaire déjà établie ne peut pas être restaurée, BTW ne la remplace pas par une session fondée sur l’historique partiel du navigateur. Vous pouvez toujours coller les échanges précédents dans le brouillon. Ouvrez une nouvelle bulle avec `/btw` pour continuer.
+- Si une bulle ne dispose que de la sauvegarde locale de l’ancienne version d’essai, la première question de suivi après mise à jour crée une nouvelle session secondaire avec les échanges terminés récents en référence : jusqu’à 8 tours et 16 000 unités de code UTF-16 au total. Ensuite, BTW reprend le journal de cette session sans renvoyer ces échanges.
 
 ## Configuration
 
-Les deux options suivantes sont facultatives. Laisser les deux vides conserve le comportement par défaut : réponses textuelles uniquement avec l'invite intégrée.
+Les deux options sont facultatives. Par défaut, les réponses suivent le style intégré et aucun outil ne peut être appelé.
 
 Ouvrez **Plugins**, trouvez `@michengai/dsh-btw` et cliquez sur **Configuration**. L'emplacement correspond à celui de `dsh-subagent-default-model`.
 
 | Paramètre | Description |
 | --- | --- |
-| **Outils autorisés** | Noms des outils autorisés en plus de `send_message`, un par ligne (ex. `pele_draw`). Laisser vide restreint aux réponses textuelles (valeur par défaut). |
-| **Invite personnalisée** | Remplace l'invite intégrée. Pré-remplie avec le texte par défaut pour faciliter les ajustements ; enregistrer sans modification rétablit la valeur par défaut. |
+| **Outils autorisés** | Les administrateurs peuvent autoriser explicitement des outils, un par ligne (par exemple `pele_draw`). Seuls les outils de la liste peuvent être appelés. |
+| **Invite personnalisée** | Remplace uniquement le style de réponse intégré. Modifiez le texte prérempli ou enregistrez le texte d’origine pour rétablir le style par défaut. |
 
 Remarques :
 
-- La liste blanche élargit uniquement ce que la question secondaire peut exécuter sans jamais restreindre la conversation principale ; renseigner un outil inexistant équivaut à ne rien autoriser.
-- `send_message` ne peut pas être ajouté à la liste blanche. Le renvoi est uniquement autorisé vers la session parente de la question secondaire et ne peut pas être détourné vers un autre agent.
-- L'invite personnalisée ne remplace que le préfixe d'instructions ; les explications sur les autorisations d'outils et le canal de retour sont toujours ajoutées à la fin pour éviter que le modèle ne s'attribue des droits inexistants.
+- La liste ne concerne que les questions secondaires, pas la conversation principale. Inscrire un outil inexistant ne le rend pas disponible.
+- `send_message` est bloqué à chaque tour, même s’il figure dans la liste. BTW ne renvoie jamais les échanges automatiquement. Pour les reprendre dans la conversation principale, cliquez sur **Coller le fil dans la conversation principale** afin d’ajouter les échanges terminés au brouillon, puis envoyez-le vous-même.
+- L’invite personnalisée ne peut modifier ni les règles fixes des questions secondaires ni les autorisations des outils.
 - Les modifications s'appliquent dès la question secondaire suivante sans nécessiter de rechargement.
-- La mention des outils autorisés dans les permissions modifie légèrement l'invite de la question. Intégrée dans le dernier message utilisateur, elle laisse les définitions d'outils et l'invite système identiques à l'octet près avec la session principale, préservant ainsi la réutilisation du prompt cache.
 
 ### Exemple : dessiner des diagrammes
 
@@ -210,11 +230,9 @@ npm run check
 
 `npm run check` exécute la vérification de types, les tests et le build.
 
-La version de référence pour le développement est `0.2.2-rc.3`. `npm run test:compat` compile avec cette référence et exécute la suite de tests sur chaque version isolée de l'hôte. Les tests de composants DOM ne remplacent pas la validation sur un navigateur réel.
+`npm run test:compat` compile avec les dépendances de développement verrouillées et teste le paquet sur des versions isolées de l’hôte. Les tests utilisent un adaptateur de modèle et un environnement DOM, pas un navigateur ni un modèle réels.
 
 GitHub et npm contiennent tous deux le dossier `lib` directement exécutable ; après modification du code source, exécutez `npm run build` avant de valider votre commit.
-
-Pour installer depuis les sources, exécutez `dsh plugin --profile web add . --ignore-scripts` dans le répertoire du projet puis rechargez DSH.
 
 ## Licence
 

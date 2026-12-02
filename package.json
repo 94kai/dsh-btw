@@ -1,7 +1,7 @@
 {
   "name": "@michengai/dsh-btw",
   "version": "1.4.4",
-  "description": "DSH 一次性只读旁问插件：基于当前上下文回答，独立气泡，不执行工具 · One-shot read-only side-ask plugin: answers from current context in an independent bubble, no tool execution",
+  "description": "DSH 上下文旁问：同窗追问沿用同一子会话，将整窗已完成的问答贴到主会话草稿，不自动发送。 · Ask side questions in DSH, resume the same child session, and paste the bubble’s completed exchanges into the main draft without sending.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/MichengAI/dsh-btw.git"

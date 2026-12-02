@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "BTW",
-    "description": "Responde según el contexto actual en una burbuja independiente, sin ejecutar herramientas.",
+    "description": "Use /btw para hacer una pregunta secundaria. Los seguimientos reanudan la misma sesión secundaria con el contexto de la primera pregunta, sin incorporar mensajes posteriores del chat principal. El host debe guardar las sesiones de forma persistente. Pulse «Pegar el hilo en el chat principal» para añadir los intercambios completados en orden, sin sustituir ni enviar el borrador. Por defecto, BTW responde con texto sin ejecutar herramientas.",
     "detail": "README.es.md"
   }
 }
