@@ -6,7 +6,6 @@ import type {
   PickOutcome,
   ReferenceCodec,
   ReferenceInsert,
-  TokenSpan,
 } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import type { BtwTranslate } from '../locales'
 import { formatQuotesWithDraft, jumpToQuote, type QuotedReference, type QuoteStore } from './quotes'

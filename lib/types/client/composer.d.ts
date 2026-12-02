@@ -6,11 +6,9 @@ interface DraftInput {
             phase: string;
         };
     };
-    setDraft(text: string): void;
     focus?(): void;
+    canInsertReferences?(): boolean;
 }
-/** 固定追加引用，保留原草稿；统一引用内部换行，正文空白不裁剪。 */
-export declare function appendQuote(draft: string, reference: string): string;
-/** 提交事务期间不改写草稿；成功写入后把键盘交回宿主输入框。 */
-export declare function addQuoteToComposer(input: DraftInput, reference: string, t: BtwTranslate): void;
+/** 只追加正文，不把含引用芯片的语义草稿读成纯文本再整体替换。 */
+export declare function appendTranscriptToDraft(input: DraftInput, transcript: string, append: (text: string) => 'applied' | 'preserved' | 'blocked', t: BtwTranslate): void;
 export {};

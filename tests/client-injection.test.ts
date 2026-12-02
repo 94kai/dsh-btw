@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 import { runInThisContext } from 'node:vm'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as clientPlugin from '../src/client/index'
+import { translate } from '../src/locales'
 import { hostLocaleRuntime } from './host-client-fixtures'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -73,7 +74,8 @@ it('真实 Cordis 依赖检查下可通过官方指令目录发送旁问', async
     await new Promise(resolve => setImmediate(resolve))
     expect(denied).toEqual([])
     expect(execute).toHaveBeenCalledWith('test-session', expect.stringContaining('/btw-run '), [], expect.any(AbortSignal))
-    expect(JSON.parse(execute.mock.calls[0]![1].slice('/btw-run '.length))).toMatchObject({ question: '你好', locale: 'en' })
+    const initial = JSON.parse(execute.mock.calls[0]![1].slice('/btw-run '.length))
+    expect(initial).toEqual({ id: expect.any(String), threadId: initial.id, question: '你好', locale: 'en' })
     const spaced = commandUi.matchSpace({ sessionId: 'test-session' }, '/btw')
     expect(spaced).toMatchObject({ claim: { token: '/btw ' } })
     const entered = await commandUi.matchEnter({ sessionId: 'test-session' }, '/btw abcdef', new AbortController().signal, { attachments: 0 })
@@ -84,7 +86,9 @@ it('真实 Cordis 依赖检查下可通过官方指令目录发送旁问', async
     expect(draft).toBe('/btw abcdef')
     await claim.submit(draft.slice(claim.token.length), ctx, [])
     await new Promise(resolve => setImmediate(resolve))
-    expect(JSON.parse(execute.mock.calls[1]![1].slice('/btw-run '.length))).toMatchObject({ question: 'abcdef' })
+    const another = JSON.parse(execute.mock.calls[1]![1].slice('/btw-run '.length))
+    expect(another).toEqual({ id: expect.any(String), threadId: another.id, question: 'abcdef', locale: 'en' })
+    expect(another.threadId).not.toBe(initial.threadId)
     await expect(commandUi.matchEnter({ sessionId: 'test-session' }, '/btw 你好', new AbortController().signal, { attachments: 1 })).rejects.toThrow()
     await expect(commandUi.execute({ sessionId: 'test-session' }, '/btw 你好')).resolves.toMatchObject({ kind: 'success' })
     const english = await commandUi.candidates() as { name: string; icon?: unknown }[]
@@ -92,7 +96,7 @@ it('真实 Cordis 依赖检查下可通过官方指令目录发送旁问', async
     expect(english[1]).toMatchObject({
       name: 'btw',
       label: 'Side question',
-      description: 'Answer from current context without running tools',
+      description: translate('en')('command.description'),
       hint: 'Side question',
     })
     expect(english[1]?.icon).toEqual(expect.any(Function))
@@ -101,7 +105,7 @@ it('真实 Cordis 依赖检查下可通过官方指令目录发送旁问', async
     expect(chinese[1]).toMatchObject({
       name: 'btw',
       label: '旁问',
-      description: '根据当前上下文回答，不执行工具',
+      description: translate('zh')('command.description'),
       hint: '旁问内容',
     })
     expect(injectedStyles).toHaveLength(1)

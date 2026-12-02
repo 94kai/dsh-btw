@@ -22,14 +22,6 @@ export interface SubagentIdentityHint {
 
 export type IdentityOf = (session: object) => SubagentIdentityHint | null | undefined
 
-/** 读取当前旁问在协作树中的直接父代理名（如 `'lead'` 或路径名），仅在宿主提供命名路由时存在。 */
-export type ParentNameOf = (agent: AgentIdentity, parentSession: string) => string | undefined
-
-export interface SubagentMemberNamesLike {
-  readonly self?: unknown
-  readonly parent?: unknown
-}
-
 export interface AnswerOnlyGuard {
   (execution: { agent?: AgentIdentity; name?: string; arguments?: unknown }): string | undefined
   own(agent: object): void
@@ -38,6 +30,7 @@ export interface AnswerOnlyGuard {
 }
 
 const DENY = 'BTW 仅允许文字回答，禁止执行任何工具。 / BTW allows text responses only; tool execution is strictly prohibited.'
+const BLOCKED_TOOL = 'send_message'
 
 /**
  * 白名单非空时的拒绝文案。
@@ -55,59 +48,9 @@ function denyFor(allowed: readonly string[]): string {
  * 工具白名单的读取函数。
  *
  * 用 getter 而不是快照：配置项在设置面板里是可写的，用户在面板里改完就应在下一次
- * 旁问里生效，不需要重载插件。返回空数组表示「只放行 send_message」。
+ * 旁问里生效，不需要重载插件。返回空数组表示「禁止执行任何工具」。
  */
 export type AllowedToolsOf = () => readonly string[]
-
-/**
- * 唯一放行的继承工具，且只能发给自己的父会话。复用宿主的 `send_message`
- * 而不是新注册工具，才能保持旁问请求的工具列表与主会话逐字节一致
- * （`tests/cache-prefix.test.ts` 的 prompt cache 复用护栏）。
- */
-const REPLY_TOOL = 'send_message'
-
-/** 本次旁问所属父会话的 id；没有父会话时不存在回传通道。 */
-function parentSessionOf(agent: AgentIdentity | undefined): string | undefined {
-  const parent = (agent?.session as { header?: { parentSession?: unknown } } | undefined)?.header?.parentSession
-  return typeof parent === 'string' && parent.length > 0 ? parent : undefined
-}
-
-/**
- * 解析 `send_message` 的目标参数：兼容 `0.2.2-rc.2+` 的 `agent` 与旧版 `agent_id`。
- * 若两字段同时出现但值不一致，一律视为无效参数并拒绝。
- */
-function replyTargetOf(args: unknown): string | undefined {
-  if (typeof args !== 'object' || args === null) return undefined
-  const record = args as { agent?: unknown; agent_id?: unknown }
-  const hasAgent = record.agent !== undefined
-  const hasAgentId = record.agent_id !== undefined
-  if (hasAgent && typeof record.agent !== 'string') return undefined
-  if (hasAgentId && typeof record.agent_id !== 'string') return undefined
-  if (hasAgent && hasAgentId && record.agent !== record.agent_id) return undefined
-  const target = hasAgent ? (record.agent as string) : (record.agent_id as string | undefined)
-  return typeof target === 'string' && target.length > 0 ? target : undefined
-}
-
-/**
- * 仅当工具是 `send_message` 且目标指向当前旁问的直接父会话时放行，其余一律拒绝。
- * 二级子代理触发旁问时，绝不把 `"lead"` 误放行给祖父/树根。
- */
-function isReplyToParent(
-  name: string | undefined,
-  args: unknown,
-  agent: AgentIdentity | undefined,
-  parentNameOf?: ParentNameOf,
-): boolean {
-  if (name !== REPLY_TOOL) return false
-  const target = replyTargetOf(args)
-  if (target === undefined) return false
-  const parent = parentSessionOf(agent)
-  if (parent === undefined) return false
-  if (target === parent) return true
-  if (!parentNameOf || !agent) return false
-  const parentName = parentNameOf(agent, parent)
-  return typeof parentName === 'string' && parentName.length > 0 && target === parentName
-}
 
 function descriptorLabel(data: unknown): string | undefined {
   if (typeof data !== 'object' || data === null || !('label' in data) || typeof data.label !== 'string') return undefined
@@ -142,60 +85,17 @@ export function identityOfFromContext(ctx: { get(name: string): unknown }): Iden
   } catch { return undefined }
 }
 
-/**
- * 从宿主 `subagents` 服务读取旁问直接父会话的模型侧名称（0.2.2-rc.2+）。
- * 必须通过服务实例方法调用以保留 Cordis 代理的 `this` 上下文；当 `namesOf` 不可用时，
- * 仅在 `rootOf(agent)` 确认为直接父会话（`root !== agent && root.id === parentSession`）时返回 `'lead'`，
- * 避免二级子代理误将 `'lead'` 解析到祖父/树根。
- */
-export function parentNameOfFromContext(ctx: { get(name: string): unknown }): ParentNameOf | undefined {
-  try {
-    const subagents = ctx.get('subagents') as {
-      namesOf?(agent: object): SubagentMemberNamesLike | undefined
-      rootOf?(agent: object): { id?: unknown }
-    } | undefined
-    if (!subagents || (typeof subagents.namesOf !== 'function' && typeof subagents.rootOf !== 'function')) {
-      return undefined
-    }
-    return (agent, parentSession) => {
-      if (typeof subagents.namesOf === 'function') {
-        try {
-          const names = subagents.namesOf(agent)
-          if (typeof names?.parent === 'string' && names.parent.length > 0) return names.parent
-        } catch {
-          // 降级到 rootOf 判定（例如部分 mock 或非 resident 对象）
-        }
-      }
-      if (typeof subagents.rootOf === 'function') {
-        try {
-          const root = subagents.rootOf(agent)
-          if (root && root !== agent && typeof root.id === 'string' && root.id === parentSession) {
-            return 'lead'
-          }
-        } catch {
-          return undefined
-        }
-      }
-      return undefined
-    }
-  } catch {
-    return undefined
-  }
-}
-
-/** 空白名单过滤继承工具；本保护额外拒绝 PTC 及子作用域自注册工具。 */
+/** 只拦截已认领的旁问代理的工具执行，不改变继承的工具定义。 */
 export function createAnswerOnlyGuard(
   labels: ReadonlySet<string>,
   identityOf?: IdentityOf,
   allowedTools: AllowedToolsOf = () => [],
-  parentNameOf?: ParentNameOf,
 ): AnswerOnlyGuard {
   const allowedNow = (): string[] => {
     const names = allowedTools()
     if (!Array.isArray(names)) return []
-    // 回传工具由 `isReplyToParent` 单独把关（含父会话归属校验），不进白名单：
-    // 否则用户把 send_message 写进白名单就能让旁问把答案发给任意 agent。
-    return names.filter(name => typeof name === 'string' && name.length > 0 && name !== REPLY_TOOL)
+    // 即使白名单来源未净化，拒绝文案也不能把硬禁工具列为可用。
+    return names.filter(name => typeof name === 'string' && name.length > 0 && name.trim() !== BLOCKED_TOOL)
   }
 
   const owned = new WeakSet<object>()
@@ -221,24 +121,15 @@ export function createAnswerOnlyGuard(
     return false
   }
 
-  const guard: AnswerOnlyGuard = ({ agent, name, arguments: args }) => {
+  const guard: AnswerOnlyGuard = ({ agent, name }) => {
     if (!agent) return undefined
-    // 放行集合：把答案发回自己的父会话，加上用户配置的白名单工具。
-    // 其余工具、以及发给其它 agent 的 send_message 一律拒绝。
-    // 三条认领路径（预登记 id / 已认领对象 / 投影或快照 label）都必须返回 verdict，
-    // 否则 isOwnedId 先短路会让回传通道在生产主路径上失效。
+    if (!isOwnedId(agent) && !owned.has(agent) && (agent.session === undefined || !owned.has(agent.session))) {
+      const label = lastDescriptorLabel(agent.session, identityOf)
+      if (!label || !labels.has(label)) return undefined
+      claimAgent(agent)
+    }
     const allowed = allowedNow()
-    // 白名单只覆盖普通工具；回传工具的父会话归属校验由 `isReplyToParent` 独占，
-    // 配置无法把「只能交回自己的主会话」放宽成「发给任意 agent」。
-    const permitted = isReplyToParent(name, args, agent, parentNameOf)
-      || (name !== undefined && allowed.includes(name))
-    const verdict = permitted ? undefined : denyFor(allowed)
-    if (isOwnedId(agent)) return verdict
-    if (owned.has(agent) || (agent.session !== undefined && owned.has(agent.session))) return verdict
-    const label = lastDescriptorLabel(agent.session, identityOf)
-    if (!label || !labels.has(label)) return undefined
-    claimAgent(agent)
-    return verdict
+    return name !== undefined && name !== BLOCKED_TOOL && allowed.includes(name) ? undefined : denyFor(allowed)
   }
   guard.own = agent => { claimAgent(agent) }
   guard.ownId = id => {

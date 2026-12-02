@@ -19,8 +19,16 @@ export interface ChildRequest {
     signal: AbortSignal;
     context?: unknown;
     locale: BtwLocale;
+    thread?: SideThread;
 }
 export type StartChild = (request: ChildRequest) => Promise<ChildRun>;
+export interface SideThread {
+    id: string;
+    /** This window already received a result from its durable child. Never recreate a missing log. */
+    resume: boolean;
+    /** Only the new turn, without any references or legacy transcript used to seed a new child. */
+    question: string;
+}
 interface JobOptions {
     cleanupTimeoutMs?: number;
     onError?: (error: Error) => void;
@@ -29,7 +37,7 @@ interface JobOptions {
 }
 /** 清洗模型可能因上下文 toolcall 惯性残留的裸露工具调用标记与代码块伪影，保留纯文字回答 */
 export declare function sanitizeModelAnswer(raw: string): string;
-/** 管理一次性任务；父会话和请求标识共同构成所有权边界。 */
+/** 管理逐轮任务；每个小窗同一时刻只允许一轮，包括资源清理。 */
 export declare class SideJobs {
     private readonly start;
     private readonly timeoutMs;
@@ -41,7 +49,7 @@ export declare class SideJobs {
     private idleNotified;
     constructor(start: StartChild, timeoutMs?: number, options?: JobOptions);
     get size(): number;
-    ask(scope: string, id: string, question: string, signal?: AbortSignal, context?: unknown, locale?: BtwLocale): Promise<SideResult>;
+    ask(scope: string, id: string, question: string, signal?: AbortSignal, context?: unknown, locale?: BtwLocale, thread?: SideThread): Promise<SideResult>;
     query(scope: string, id: string): SideJobStatus;
     /** 关闭可先于启动到达；短期墓碑阻止网络乱序重新启动请求。 */
     close(scope: string, id: string): Promise<SideResult>;

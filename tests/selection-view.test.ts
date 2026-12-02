@@ -4,14 +4,14 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { SelectionAsk } from '../src/client/SelectionAsk'
 import { BubbleDock } from '../src/client/BubbleView'
-import { BubbleStore } from '../src/client/bubbles'
+import { BubbleStore, type SideTransport } from '../src/client/bubbles'
 import { translate } from '../src/locales'
 
 let root: Root
 let scope: HTMLDivElement
 let mount: HTMLDivElement
 let store: BubbleStore
-const run = vi.fn(async () => ({ kind: 'success' as const, text: '引用解释' }))
+const run = vi.fn<SideTransport['run']>(async () => ({ kind: 'success', text: '引用解释' }))
 const close = vi.fn(async () => ({ kind: 'success' as const, text: '' }))
 
 beforeEach(async () => {
@@ -64,6 +64,35 @@ async function click(text: string) {
   await act(async () => button.click())
 }
 
+type SelectionAskProps = React.ComponentProps<typeof SelectionAsk>
+
+function shortcut() {
+  const unregister = vi.fn()
+  const register = vi.fn<NonNullable<SelectionAskProps['registerShortcutOpen']>>(() => unregister)
+  return { register, unregister, invoke: () => register.mock.lastCall![1]() }
+}
+
+async function renderSelection(overrides: Partial<SelectionAskProps>) {
+  await act(async () => root.render(React.createElement(React.Fragment, null,
+    React.createElement(SelectionAsk, { store, sessionId: 'session-a', t: translate(), ...overrides }),
+    React.createElement(BubbleDock, { store, sessionId: 'session-a', t: translate() }))))
+}
+
+async function fillQuestion(value: string) {
+  const textarea = mount.querySelector('textarea')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, value)
+    textarea.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  return textarea
+}
+
+async function press(textarea: HTMLTextAreaElement, key: string, extra: KeyboardEventInit = {}) {
+  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...extra })
+  await act(async () => { textarea.dispatchEvent(event) })
+  return event
+}
+
 it('划词横条到快捷解释固定引用，发送至原会话并以折叠引用展示', async () => {
   expect((await open()).defaultPrevented).toBe(false)
   scope.querySelector('p')!.textContent = '流式更新'
@@ -72,7 +101,7 @@ it('划词横条到快捷解释固定引用，发送至原会话并以折叠引�
   expect(mount.querySelector<HTMLElement>('dialog, .btw-selection-menu')!.style.left).toBe('')
   expect(mount.querySelector<HTMLElement>('dialog, .btw-selection-menu')!.style.top).toBe('')
   await click('解释一下')
-  expect(run).toHaveBeenCalledWith('session-a', expect.any(String), '解释一下', expect.any(AbortSignal), '引用中的原始正文')
+  expect(run).toHaveBeenCalledExactlyOnceWith('session-a', expect.any(String), '解释一下', expect.any(AbortSignal), '引用中的原始正文', { threadId: run.mock.calls[0]?.[1] })
   expect(mount.querySelector<HTMLElement>('dialog, .btw-selection-menu')).toBeNull()
   expect(mount.querySelector('.btw-bubble blockquote')?.textContent).toBe('引用中的原始正文')
   expect(mount.querySelector('.btw-bubble details')?.hasAttribute('open')).toBe(false)
@@ -91,17 +120,13 @@ it('Esc 取消不发送请求；卸载移除事件监听', async () => {
 
 it('自定义问题按 Enter 发送，输入法组合输入和 Shift Enter 不提交', async () => {
   await open(); await click('旁问')
-  const textarea = mount.querySelector('textarea')!
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, '为什么这样写？')
-    textarea.dispatchEvent(new Event('input', { bubbles: true }))
-  })
+  const textarea = await fillQuestion('为什么这样写？')
   for (const extra of [{ isComposing: true }, { shiftKey: true }]) {
-    await act(async () => { textarea.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter', ...extra })) })
+    expect((await press(textarea, 'Enter', extra)).defaultPrevented).toBe(false)
   }
   expect(run).not.toHaveBeenCalled()
-  await act(async () => { textarea.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' })) })
-  expect(run).toHaveBeenCalledWith('session-a', expect.any(String), '为什么这样写？', expect.any(AbortSignal), '引用中的原始正文')
+  await press(textarea, 'Enter')
+  expect(run).toHaveBeenCalledExactlyOnceWith('session-a', expect.any(String), '为什么这样写？', expect.any(AbortSignal), '引用中的原始正文', { threadId: run.mock.calls[0]?.[1] })
 })
 
 it('接收失败保留引用和草稿，不重复发送；超长引用不截断', async () => {
@@ -273,4 +298,121 @@ it('当宿主 insertQuote 返回 false（如非 plain 状态或禁用引用）�
   expect(focus).toHaveBeenCalledTimes(1)
 })
 
+it('不依赖正文或选区即可从快捷键打开；注册随依赖变化和卸载清理', async () => {
+  scope.removeAttribute('data-conversation-scroll')
+  scope.querySelector('[data-chat-flow-kind]')!.remove()
+  const first = shortcut()
+  const next = shortcut()
+  await renderSelection({ registerShortcutOpen: first.register })
+  await renderSelection({ registerShortcutOpen: first.register })
+  expect(first.register).toHaveBeenCalledTimes(1)
 
+  await renderSelection({ registerShortcutOpen: next.register })
+  expect(first.unregister).toHaveBeenCalledTimes(1)
+  await act(async () => first.invoke())
+  expect(mount.querySelector('[role="dialog"]')).toBeNull()
+
+  await act(async () => next.invoke())
+  const t = translate()
+  const dialog = mount.querySelector('[role="dialog"]')!
+  expect(dialog.getAttribute('aria-label')).toBe(t('command.label'))
+  expect(dialog.querySelector('textarea')?.placeholder).toBe(t('command.hint'))
+  expect(dialog.querySelector('details, blockquote, .btw-selection-hint, [role="alert"]')).toBeNull()
+  expect(dialog.textContent).not.toContain(t('selection.explain'))
+  expect(next.register).toHaveBeenCalledTimes(1)
+  await act(async () => root.render(null))
+  expect(next.unregister).toHaveBeenCalledTimes(1)
+})
+
+it('空白旁问 Esc 和取消关闭后把焦点交回原输入框，不提交问句', async () => {
+  const entry = shortcut()
+  const composer = document.createElement('textarea')
+  composer.value = '主会话尚未发出的内容'
+  scope.append(composer)
+  composer.focus()
+  await renderSelection({ registerShortcutOpen: entry.register })
+
+  await act(async () => entry.invoke())
+  const textarea = await fillQuestion('取消这次旁问')
+  expect(document.activeElement).toBe(textarea)
+  expect((await press(textarea, 'Escape')).defaultPrevented).toBe(true)
+  expect(mount.querySelector('[role="dialog"]')).toBeNull()
+  expect(document.activeElement).toBe(composer)
+
+  await act(async () => entry.invoke())
+  expect(mount.querySelector('textarea')?.value).toBe('')
+  await click(translate()('selection.cancel'))
+  expect(mount.querySelector('[role="dialog"]')).toBeNull()
+  expect(document.activeElement).toBe(composer)
+  expect(composer.value).toBe('主会话尚未发出的内容')
+  expect(run).not.toHaveBeenCalled()
+})
+
+it('快捷键不会带入当前选区；Enter 在打开弹窗的会话旁问且不触碰主草稿、附件或发送', async () => {
+  const entry = shortcut()
+  const snapshot = { draft: '主草稿', phase: 'plain', occurrences: [{ source: 'file', ref: 'file-1' }] }
+  const input = { state: { getSnapshot: vi.fn(() => snapshot) }, setDraft: vi.fn(), insertQuote: vi.fn() }
+  const mainSend = vi.fn()
+  scope.addEventListener('keydown', event => { if (event.key === 'Enter') mainSend() })
+  const ask = vi.spyOn(store, 'ask')
+  await renderSelection({ registerShortcutOpen: entry.register, input })
+  await open()
+  expect(mount.querySelector('.btw-selection-menu')).not.toBeNull()
+  await act(async () => entry.invoke())
+  const textarea = await fillQuestion('  第一行\n第二行？  ')
+  expect(mount.querySelector('blockquote, .btw-selection-menu')).toBeNull()
+
+  // 即使外层切换目标，同一个已打开的弹窗仍属于原会话。
+  await renderSelection({ registerShortcutOpen: entry.register, input, sessionId: 'session-b' })
+  expect((await press(textarea, 'Enter')).defaultPrevented).toBe(true)
+  expect(ask).toHaveBeenCalledExactlyOnceWith('session-a', '第一行\n第二行？')
+  expect(run).toHaveBeenCalledExactlyOnceWith('session-a', expect.any(String), '第一行\n第二行？', expect.any(AbortSignal), undefined, { threadId: run.mock.calls[0]?.[1] })
+  expect(input.state.getSnapshot).not.toHaveBeenCalled()
+  expect(input.setDraft).not.toHaveBeenCalled()
+  expect(input.insertQuote).not.toHaveBeenCalled()
+  expect(snapshot).toEqual({ draft: '主草稿', phase: 'plain', occurrences: [{ source: 'file', ref: 'file-1' }] })
+  expect(mainSend).not.toHaveBeenCalled()
+  expect(mount.querySelector('[role="dialog"]')).toBeNull()
+})
+
+it('弹窗已打开或接收请求时重复快捷键，保留问题且不重发', async () => {
+  const entry = shortcut()
+  let rejectAsk!: (reason: Error) => void
+  const ask = vi.spyOn(store, 'ask').mockImplementationOnce(() => new Promise((_, reject) => { rejectAsk = reject }))
+  await renderSelection({ registerShortcutOpen: entry.register })
+  await act(async () => entry.invoke())
+  const textarea = await fillQuestion('保留本次问题')
+  await act(async () => entry.invoke())
+  expect(textarea.value).toBe('保留本次问题')
+
+  await press(textarea, 'Enter')
+  await act(async () => entry.invoke())
+  expect(textarea.disabled).toBe(true)
+  expect(textarea.value).toBe('保留本次问题')
+  expect(ask).toHaveBeenCalledExactlyOnceWith('session-a', '保留本次问题')
+  await act(async () => rejectAsk(new Error('容量已满')))
+  expect(mount.querySelector('[role="alert"]')?.textContent).toBe('容量已满')
+  expect(textarea.disabled).toBe(false)
+  expect(textarea.value).toBe('保留本次问题')
+  expect(run).not.toHaveBeenCalled()
+})
+
+it('空白旁问允许 Shift+Enter 和中文 IME，含 WebKit 的 compositionend 先于确认 Enter', async () => {
+  const entry = shortcut()
+  await renderSelection({ registerShortcutOpen: entry.register })
+  await act(async () => entry.invoke())
+  const textarea = await fillQuestion('中文问题')
+  for (const extra of [{ shiftKey: true }, { isComposing: true }, { keyCode: 229 }]) {
+    expect((await press(textarea, 'Enter', extra)).defaultPrevented).toBe(false)
+  }
+  await act(async () => { textarea.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })) })
+  expect((await press(textarea, 'Enter')).defaultPrevented).toBe(false)
+  expect((await press(textarea, 'Escape')).defaultPrevented).toBe(false)
+  await act(async () => { textarea.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })) })
+  expect((await press(textarea, 'Enter')).defaultPrevented).toBe(false)
+  expect(run).not.toHaveBeenCalled()
+  expect(mount.querySelector('textarea')).toBe(textarea)
+  await act(async () => { textarea.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true })) })
+  expect((await press(textarea, 'Enter')).defaultPrevented).toBe(true)
+  expect(run).toHaveBeenCalledExactlyOnceWith('session-a', expect.any(String), '中文问题', expect.any(AbortSignal), undefined, { threadId: run.mock.calls[0]?.[1] })
+})

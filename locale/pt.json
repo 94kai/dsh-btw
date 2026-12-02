@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "BTW",
-    "description": "Responde com base no contexto atual em um balão independente, sem executar ferramentas.",
+    "description": "Use /btw para fazer uma pergunta secundária. As perguntas de acompanhamento retomam a mesma sessão, a partir do contexto da primeira pergunta e sem incluir mensagens mais recentes do chat principal. O host precisa salvar as sessões de forma persistente. Clique em “Colar a conversa no chat principal” para acrescentar as perguntas e respostas concluídas em ordem, sem substituir nem enviar o rascunho. Por padrão, o BTW responde em texto sem executar ferramentas.",
     "detail": "README.pt.md"
   }
 }

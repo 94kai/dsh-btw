@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it } from 'vitest'
 import { captureSelection } from '../src/client/selection'
-import { parseRequest, questionWithReference } from '../src/shared'
+import { translate } from '../src/locales'
+import { parseRequest, questionForRequest } from '../src/shared'
 
 afterEach(() => { document.body.replaceChildren(); window.getSelection()?.removeAllRanges() })
 
@@ -27,8 +28,11 @@ it('支持代码块，拒绝跨消息、其他会话和工具输出', () => {
   const code = scope.querySelector('code')!
   range.selectNodeContents(code)
   expect(captureSelection(scope, code)).toBe('const answer = 42')
+  const user = scope.querySelector('[data-chat-flow-kind="user"] p')!
+  range.selectNodeContents(user)
+  expect(captureSelection(scope, user)).toBe(user.textContent)
   range.setStart(p.firstChild!, 0)
-  range.setEnd(scope.querySelectorAll('p')[1]!.firstChild!, 2)
+  range.setEnd(user.firstChild!, 2)
   expect(captureSelection(scope, p)).toBeUndefined()
   range.selectNodeContents(p)
   expect(captureSelection(document.createElement('div'), p)).toBeUndefined()
@@ -55,9 +59,8 @@ it('服务端保留引用原文，拒绝空引用、非法类型和超长引用'
 it('引用包装按语言生成，保留代码换行且围栏不能被原文闭合', () => {
   const code = '```ts\nconst x = 1\r\n```\n````'
   for (const locale of ['zh', 'en'] as const) {
-    const result = questionWithReference('why?', code, locale)
+    const result = questionForRequest({ question: 'why?', reference: code, locale })
     expect(result).toContain(`\n\`\`\`\`\`\n${code}\n\`\`\`\`\`\n`)
-    expect(result).toContain(locale === 'en' ? 'Question about the quote:' : '针对引用的问题：')
+    expect(result).toContain(`${translate(locale)('agent.currentQuestion')}\nwhy?`)
   }
-  expect(questionWithReference('plain', undefined, 'en')).toBe('plain')
 })

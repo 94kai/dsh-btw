@@ -64,6 +64,32 @@ describe('一次性旁问生命周期', () => {
     expect(jobs.size).toBe(0)
   })
 
+  it('正常回答不裁剪 Markdown 缩进或行尾空白', async () => {
+    const markdown = '    const code = 1\n\nHard break  \r\n'
+    const jobs = new SideJobs(async () => ({
+      result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: markdown }] }),
+      dispose: async () => {},
+    }))
+    expect(await jobs.ask('parent', 'request01', '代码示例')).toEqual({ kind: 'success', text: markdown })
+  })
+
+  it('同父会话同小窗只允许一轮，清理完成才放行新请求；不同父会话不互锁', async () => {
+    const cleanup = deferred<void>()
+    const start = vi.fn<StartChild>().mockResolvedValue({ result: Promise.resolve(answer), dispose: () => cleanup.promise })
+    const jobs = new SideJobs(start, 0)
+    const thread = { id: 'stable-window', resume: true, question: '追问' }
+    const a = jobs.ask('parent-A', 'request01', '第一轮', undefined, undefined, 'zh', thread)
+    await tick()
+    expect((await jobs.ask('parent-A', 'request02', '不得并发', undefined, undefined, 'zh', thread)).kind).toBe('error')
+    const b = jobs.ask('parent-B', 'request03', '另一个父会话', undefined, undefined, 'zh', thread)
+    expect(start).toHaveBeenCalledTimes(2)
+    cleanup.resolve()
+    expect((await a).kind).toBe('success')
+    expect((await b).kind).toBe('success')
+    expect((await jobs.ask('parent-A', 'request04', '清理后可续', undefined, undefined, 'zh', thread)).kind).toBe('success')
+    expect(start).toHaveBeenCalledTimes(3)
+  })
+
   it('关闭等待迟到的启动结果并清理，答案不再返回', async () => {
     const starting = deferred<ChildRun>()
     const start = vi.fn<StartChild>(() => starting.promise)

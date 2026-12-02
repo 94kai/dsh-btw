@@ -12,7 +12,7 @@ import z from '@deepseek-ai/schemastery';
  * 2. 每个可配置字段都必须 volatile。`volatileForm()` 在没有任何 volatile 字段时返回
  *    `undefined`，`describe()` 随后直接 `return []`，整个 entry 从设置命名空间消失；
  *    写入非 volatile 路径则抛 `Config field "…" is not volatile`。
- * 3. 默认值必须等价于「不配置」：白名单为空、自定义提示词为空，与 1.1.1 的行为完全一致。
+ * 3. 默认值必须等价于「不配置」：白名单为空、自定义提示词为空。
  */
 /**
  * 把字段标记为 volatile，兼容不同 schemastery 版本。
@@ -31,7 +31,7 @@ export declare function volatileField<T extends {
 export declare const Config: z<any>;
 /** 解析后的配置：只保留执行期真正会用到的两个值。 */
 export interface BtwSettings {
-    /** 除 send_message 之外允许调用的工具名（已去重、去空、截断）。 */
+    /** 允许调用的工具名（已去重、去空、截断，并排除硬禁的 send_message）。 */
     readonly allowedTools: readonly string[];
     /** 覆盖内置提示词的自定义指令；空串表示使用内置文案。 */
     readonly promptPrefix: string;

@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { parseRequest } from '../src/shared'
 import { SideJobs } from '../src/server/jobs'
 import { zh, en, ja, es, fr, de, ru, pt, LOCALE_DICTIONARIES, translate, normalizeLocale, type BtwLocale } from '../src/locales'
-import fs from 'node:fs'
-import path from 'node:path'
+import { readFileSync } from 'node:fs'
+
+const readFixture = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
 
 it('请求保留界面语言，兼容未传语言的旧客户端', () => {
   expect(parseRequest('{"id":"request01","question":"你好","locale":"en"}')).toMatchObject({ locale: 'en' })
@@ -33,7 +34,7 @@ describe('全量 8 门官方语言支持与一致性断言', () => {
     pt,
   }
 
-  const expectedKeyCount = 87
+  const expectedKeyCount = 107
   const zhKeys = Object.keys(zh).sort()
 
   it(`中文基线字典恰好包含 ${expectedKeyCount} 个键`, () => {
@@ -46,17 +47,7 @@ describe('全量 8 门官方语言支持与一致性断言', () => {
   })
 
   it('客户端 apply 注册哨兵：源码必须直接注册 LOCALE_DICTIONARIES，杜绝两语回退', () => {
-    let rootDir = process.cwd()
-    let curr = path.resolve(__dirname, '..')
-    while (curr && curr !== path.dirname(curr)) {
-      if (fs.existsSync(path.join(curr, '.git')) && fs.existsSync(path.join(curr, 'package.json'))) {
-        rootDir = curr
-        break
-      }
-      curr = path.dirname(curr)
-    }
-    const clientSource = fs.readFileSync(path.resolve(rootDir, 'src/client/index.tsx'), 'utf8')
-    expect(clientSource).toContain('ctx.locale.register(NS, LOCALE_DICTIONARIES)')
+    expect(readFixture('src/client/index.tsx')).toContain('ctx.locale.register(NS, LOCALE_DICTIONARIES)')
   })
 
   it('所有 8 门语言具有完全相同的键集合，零遗漏、零多余', () => {
@@ -72,15 +63,59 @@ describe('全量 8 门官方语言支持与一致性断言', () => {
     }
   })
 
+  it('追问、贴回和历史边界提示在每种语言中都有文案', () => {
+    const keys = [
+      'action.followUp', 'action.insertAnswer', 'action.insertedAnswer', 'bubble.followUpPlaceholder',
+      'error.insertAnswer', 'error.composerMode', 'error.followUpCleanup', 'error.threadCapacity', 'agent.historyHeading', 'agent.currentQuestion',
+      'error.threadUnavailable', 'transcript.question', 'transcript.answer', 'transcript.title',
+      'action.retryStop', 'error.stop', 'status.followUpStopped', 'status.preparingFollowUp', 'status.stopping',
+    ] as const
+    for (const [lang, dict] of Object.entries(allLocales)) {
+      for (const key of keys) expect(dict[key], `${lang}: ${key}`).toMatch(/\S/)
+      expect(dict['error.threadCapacity']).toContain('/btw')
+      expect(dict['error.threadUnavailable']).toContain('/btw')
+      expect(dict['agent.historyHeading']).toContain('JSON')
+      expect(dict['agent.currentQuestion']).toMatch(/[:：]$/)
+      expect(dict['transcript.question']).not.toEqual(dict['transcript.answer'])
+      expect(dict['transcript.title'], lang).toContain('BTW')
+      expect(dict['transcript.title'], lang).not.toMatch(/[\d{}]/)
+    }
+  })
+
+  it('所有语言将默认回答风格、固定旁问规则和工具权限分别定义', () => {
+    for (const [lang, dict] of Object.entries(allLocales)) {
+      expect(dict['agent.promptPrefix'], lang).toContain('Markdown')
+      expect(dict['agent.promptPrefix'], lang).toContain('<tool_call>')
+      expect(dict['agent.promptPrefix'], lang).not.toContain('send_message')
+      expect(dict['agent.bubblePolicy'], lang).toContain('send_message')
+      expect(dict['agent.bubblePolicy'], lang).toContain(dict['action.insertAnswer'])
+      expect(dict['agent.toolsAllowed'], lang).toContain('{tools}')
+      expect(dict['agent.toolsDenied'], lang).toMatch(/\S/)
+      expect(dict['agent.toolsDenied'], lang).not.toContain('{tools}')
+      expect(dict['settings.allowedToolsHint'], lang).toContain('send_message')
+      expect(dict['settings.promptHint'], lang).toMatch(/\S/)
+      expect(dict['agent.replyHint'], lang).toBeUndefined()
+      expect(dict['agent.privateContinuation'], lang).toBeUndefined()
+    }
+    expect(zh['agent.bubblePolicy']).toContain('任何情况下都不得调用 send_message')
+    expect(en['agent.bubblePolicy']).toContain('Never call send_message')
+    expect(zh['agent.currentQuestion']).toBe('当前用户的旁问：')
+    expect(en['agent.currentQuestion']).toBe('Current side question from the user:')
+  })
+
+  it('中英文按钮和草稿状态使用约定的文案', () => {
+    expect([zh['action.insertAnswer'], zh['action.insertedAnswer']]).toEqual(['贴到主会话', '已贴到草稿'])
+    expect([en['action.insertAnswer'], en['action.insertedAnswer']]).toEqual(['Paste thread into main chat', 'Pasted into draft'])
+  })
+
   it('参数插值占位符在所有语言中均正确保留', () => {
     for (const lang of Object.keys(allLocales) as BtwLocale[]) {
       const t = translate(lang)
       expect(t('settings.invalidTools', { max: 120 })).toContain('120')
       expect(t('agent.toolsAllowed', { tools: 'pele_draw' })).toContain('pele_draw')
-      expect(t('agent.replyHint', { field: 'agent', parent: 'sess-123' })).toContain('agent')
-      expect(t('agent.replyHint', { field: 'agent', parent: 'sess-123' })).toContain('sess-123')
-      expect(t('agent.replyHint', { field: 'agent_id', parent: 'sess-123' })).toContain('agent_id')
-      expect(t('agent.promptPrefix')).not.toContain('agent_id')
+      expect(t('agent.toolsAllowed', { tools: 'pele_draw' })).not.toContain('{tools}')
+      expect(t('error.stop', { detail: 'network-timeout' })).toContain('network-timeout')
+      expect(t('error.followUpCleanup', { detail: 'cleanup-timeout' })).toContain('cleanup-timeout')
     }
   })
 
@@ -107,29 +142,20 @@ describe('全量 8 门官方语言支持与一致性断言', () => {
     expect(normalizeLocale('it')).toBe('en')
   })
 
-  it('locale/*.json 全部 8 个元数据文件均存在且格式规范', () => {
-    let rootDir = process.cwd()
-    let curr = path.resolve(__dirname, '..')
-    while (curr && curr !== path.dirname(curr)) {
-      if (fs.existsSync(path.join(curr, '.git')) && fs.existsSync(path.join(curr, 'package.json'))) {
-        rootDir = curr
-        break
-      }
-      curr = path.dirname(curr)
-    }
-
+  it('8 份插件元数据与 README 的问答标题和贴回文案一致', () => {
     const langs: BtwLocale[] = ['zh', 'en', 'ja', 'es', 'fr', 'de', 'ru', 'pt']
     for (const lang of langs) {
-      const jsonPath = path.resolve(rootDir, 'locale', `${lang}.json`)
-      expect(fs.existsSync(jsonPath), `locale/${lang}.json 必须存在`).toBe(true)
-      const data = JSON.parse(fs.readFileSync(jsonPath, 'utf8'))
+      const data = JSON.parse(readFixture(`locale/${lang}.json`))
       expect(data.meta).toBeDefined()
       expect(data.meta.title).toBe('BTW')
       expect(typeof data.meta.description).toBe('string')
-      expect(data.meta.description.length).toBeGreaterThan(0)
+      expect(data.meta.description).toContain(allLocales[lang]['action.insertAnswer'])
       const expectedDetail = lang === 'zh' ? 'README.zh-CN.md' : `README.${lang}.md`
       expect(data.meta.detail).toBe(expectedDetail)
-      expect(fs.existsSync(path.resolve(rootDir, data.meta.detail)), `${data.meta.detail} 文件必须存在`).toBe(true)
+      const readme = readFixture(expectedDetail)
+      expect(readme).toContain(allLocales[lang]['agent.currentQuestion'])
+      expect(readme).toContain(allLocales[lang]['action.insertAnswer'])
+      if (lang === 'zh') expect(readFixture('README.md')).toBe(readme)
     }
   })
 })
