@@ -31,7 +31,7 @@ export declare function volatileField<T extends {
 export declare const Config: z<any>;
 /** 解析后的配置：只保留执行期真正会用到的两个值。 */
 export interface BtwSettings {
-    /** 允许调用的工具名（已去重、去空、截断，并排除硬禁的 send_message）。 */
+    /** 可选工具白名单（已去重、去空、截断，并排除硬禁的 send_message）；空数组表示不按白名单限制。 */
     readonly allowedTools: readonly string[];
     /** 覆盖内置提示词的自定义指令；空串表示使用内置文案。 */
     readonly promptPrefix: string;

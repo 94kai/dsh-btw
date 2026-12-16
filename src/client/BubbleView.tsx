@@ -59,7 +59,7 @@ function InsertTranscriptButton({ item, t, onInsert, onError }: {
 }): React.JSX.Element | null {
   const text = useMemo(() => transcriptMarkdown(item, t), [item, t])
   const [lastInserted, setLastInserted] = useState<string>()
-  const recent = useRef<{ text: string; timer: ReturnType<typeof setTimeout> }>()
+  const recent = useRef<{ text: string; timer: ReturnType<typeof setTimeout> } | null>(null)
   useEffect(() => () => clearTimeout(recent.current?.timer), [])
   if (!text) return null
   const inserted = lastInserted === text
@@ -71,7 +71,7 @@ function InsertTranscriptButton({ item, t, onInsert, onError }: {
       onError('')
       // 合并同一份问答的双击，但新增成功轮次后可以立即贴回新内容。
       clearTimeout(recent.current?.timer)
-      recent.current = { text, timer: setTimeout(() => { recent.current = undefined; setLastInserted(undefined) }, 1_600) }
+      recent.current = { text, timer: setTimeout(() => { recent.current = null; setLastInserted(undefined) }, 1_600) }
     } catch (issue) {
       onError(errorMessage(issue, t('error.insertAnswer')))
     }

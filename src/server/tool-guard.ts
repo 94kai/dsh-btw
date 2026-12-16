@@ -29,14 +29,14 @@ export interface AnswerOnlyGuard {
   recognize(session: object, event: SessionEventLike): void
 }
 
-const DENY = 'BTW 仅允许文字回答，禁止执行任何工具。 / BTW allows text responses only; tool execution is strictly prohibited.'
+const DENY = 'BTW 不允许调用 send_message。 / BTW does not allow send_message.'
 const BLOCKED_TOOL = 'send_message'
 
 /**
- * 白名单非空时的拒绝文案。
+ * 工具被拒绝时的文案。
  *
- * 默认（白名单为空）保持 `DENY` 原文不变，既让既有提示语与测试断言逐字节稳定，
- * 也避免在什么都没配置时给出一段「允许了某些工具」的误导说明。
+ * 默认（白名单为空）只禁 `send_message`，其余工具全部放行；
+ * 白名单非空时只放行白名单里的工具。
  */
 function denyFor(allowed: readonly string[]): string {
   if (allowed.length === 0) return DENY
@@ -48,7 +48,8 @@ function denyFor(allowed: readonly string[]): string {
  * 工具白名单的读取函数。
  *
  * 用 getter 而不是快照：配置项在设置面板里是可写的，用户在面板里改完就应在下一次
- * 旁问里生效，不需要重载插件。返回空数组表示「禁止执行任何工具」。
+ * 旁问里生效，不需要重载插件。返回空数组表示「不按白名单限制工具」
+ * （`send_message` 始终禁用）。
  */
 export type AllowedToolsOf = () => readonly string[]
 
@@ -85,7 +86,12 @@ export function identityOfFromContext(ctx: { get(name: string): unknown }): Iden
   } catch { return undefined }
 }
 
-/** 只拦截已认领的旁问代理的工具执行，不改变继承的工具定义。 */
+/**
+ * 拦截已认领的旁问代理的工具执行：
+ * - 默认放行除 `send_message` 外的全部工具；
+ * - 配置了白名单时只放行白名单中的工具。
+ * 不改变继承的工具定义。
+ */
 export function createAnswerOnlyGuard(
   labels: ReadonlySet<string>,
   identityOf?: IdentityOf,
@@ -129,7 +135,8 @@ export function createAnswerOnlyGuard(
       claimAgent(agent)
     }
     const allowed = allowedNow()
-    return name !== undefined && name !== BLOCKED_TOOL && allowed.includes(name) ? undefined : denyFor(allowed)
+    const permitted = name !== BLOCKED_TOOL && (allowed.length === 0 || (name !== undefined && allowed.includes(name)))
+    return permitted ? undefined : denyFor(allowed)
   }
   guard.own = agent => { claimAgent(agent) }
   guard.ownId = id => {

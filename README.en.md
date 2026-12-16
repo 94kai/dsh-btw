@@ -23,7 +23,7 @@
 ## Features
 
 - **Context-aware questions**: explain concepts, recap conclusions, or ask a quick question about the current conversation.
-- **Answers only by default**: no reading new files, browsing the web, running commands, or editing code.
+- **Questions first, actions on request**: answers come from existing context by default; BTW calls tools only when you explicitly ask it in the bubble to do something (for example run a command, use a skill, or read/write files).
 - **Independent answer bubbles**: render Markdown and formulas, copy answers, collapse, expand, and close individual bubbles. Multiple answers can stay visible.
 - **Follow up in place**: each bubble continues its own child session. Another `/btw` opens a separate bubble without the other bubbles’ exchanges.
 - **Paste a thread into your draft**: **Paste thread into main chat** appends the completed exchanges in order without replacing your draft or sending it. You can still copy answers one by one.
@@ -52,13 +52,13 @@ Each bubble holds one topic. Follow-ups and answers appear in order; you can col
 
 ### Side-question settings
 
-Open **Plugins** and select `@michengai/dsh-btw` to configure allowed tools and answer style on the detail page. The prompt box starts with the built-in answer style so you can edit it in place.
+Open **Plugins** and select `@michengai/dsh-btw` to configure an optional tool allowlist and answer style on the detail page. The prompt box starts with the built-in answer style so you can edit it in place.
 
 ![The side-question settings form on the plugin detail page](assets/screenshots/btw-settings-panel.png)
 
 ### Drawing from a side question
 
-With `pele_draw` on the whitelist, a side question can render a diagram. It shows up inside the side-question panel, and the main conversation is untouched.
+BTW allows tools by default and calls them only when you explicitly ask. Ask it in the bubble to draw a diagram to use `pele_draw`, or add `pele_draw` to the allowlist to restrict available tools. It shows up inside the side-question panel, and the main conversation is untouched.
 
 ![A side question rendering a flowchart with pele_draw](assets/screenshots/btw-pele-draw.png)
 
@@ -164,7 +164,7 @@ On DSH hosts with keyboard shortcut settings, **⌘⌥Y** (Command + Option + Y)
 
 The pasted text follows the order of the questions. Each pair has bold **Question** and **Answer** labels above the original Markdown. Unanswered, failed, or stopped turns and separately displayed quotes are not pasted. Pasting also works with the bubble collapsed.
 
-Use the regular conversation to run commands, edit code, or continue the main task. By default, BTW answers from existing context only.
+BTW answers in text by default and does not call tools on its own; if you explicitly ask it in the bubble to perform an action (for example run a command, use a skill, or read/write files), it calls the matching tools and works inside the bubble. Continue the main task in the regular conversation.
 
 BTW accepts text only. Side questions with images or files are rejected without clearing the draft or attachments; remove the attachments before retrying.
 
@@ -179,25 +179,26 @@ BTW accepts text only. Side questions with images or files are rejected without 
 
 ## Settings
 
-Both fields are optional. By default, answers use the built-in style and no tools may be called.
+Both fields are optional. By default, answers use the built-in style and tools are not restricted (`send_message` is always blocked); BTW normally answers in text and calls tools only when the user explicitly asks for an action.
 
 Open **Plugins**, find `@michengai/dsh-btw`, and open **Configure** on its row. The page sits in the same place as the configuration page of `dsh-subagent-default-model`.
 
 | Field | Effect |
 | --- | --- |
-| **Allowed tools** | Administrators can explicitly allow tools, one per line (for example `pele_draw`). Tools outside the whitelist cannot be called. |
+| **Allowed tools** | Optional allowlist, one tool name per line (for example `pele_draw`). Leave blank to allow all tools; when set, only tools on the list can be called. |
 | **Custom prompt** | Replaces only the built-in answer style. Edit the pre-filled text or save the original text to restore the default. |
 
 Notes:
 
 - The whitelist affects side questions only, never the main chat. Listing a nonexistent tool does not make it available.
+- Tools are not restricted by default, but BTW normally answers in text and does not call tools proactively; it calls a tool only when the user explicitly asks it in the bubble to perform an action.
 - `send_message` is blocked on every turn, even if it is on the whitelist. BTW never sends exchanges back automatically. To bring completed exchanges into the main chat, click **Paste thread into main chat** to add them to the draft, then send it yourself.
-- A custom prompt cannot override the fixed side-question rules or tool permissions.
+- A custom prompt cannot override the fixed side-question rules or a tool allowlist.
 - Changes apply to the next side question without reloading the plugin.
 
 ### Example: let a side question draw diagrams
 
-[`dsh-pele`](https://github.com/hesheng01/dsh-pele) provides the `pele_draw` tool, which renders Mermaid source into an SVG card inside the conversation. Add `pele_draw` to **Allowed tools** and a side question can draw too.
+[`dsh-pele`](https://github.com/hesheng01/dsh-pele) provides the `pele_draw` tool, which renders Mermaid source into an SVG card inside the conversation. Tools are not restricted by default, so explicitly ask in the bubble to draw a diagram to use `pele_draw`; you can also add `pele_draw` to **Allowed tools** as an allowlist.
 
 > Note: `dsh-pele` is a recent plugin that is not published to npm and not in the plugin marketplace yet, so it cannot be installed by searching the marketplace. Clone the repository and install its `plugin` directory into your profile:
 >
