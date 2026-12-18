@@ -12,6 +12,7 @@ export const ja: Record<keyof typeof zh, string> = {
   "action.followUp": "追加で質問",
   "action.insertAnswer": "メインチャットにやりとりを貼り付け",
   "action.insertedAnswer": "下書きに貼り付けました",
+  "action.renameTitle": "サイド質問の名前を変更",
   "action.retryClose": "終了を再試行",
   "action.retryStop": "停止を再試行",
   "action.stop": "回答を停止",

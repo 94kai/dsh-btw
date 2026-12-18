@@ -12,6 +12,7 @@ export const ru: Record<keyof typeof zh, string> = {
   "action.followUp": "Уточнить",
   "action.insertAnswer": "Вставить переписку в основной чат",
   "action.insertedAnswer": "Вставлено в черновик",
+  "action.renameTitle": "Переименовать побочный вопрос",
   "action.retryClose": "Повторить закрытие",
   "action.retryStop": "Повторить остановку",
   "action.stop": "Остановить ответ",

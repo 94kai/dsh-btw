@@ -112,3 +112,18 @@ it('跨会话缓存满时优先保留刚续聊的旧窗，恢复后不改变窗�
   expect(saved[0]).toMatchObject({ id: rows[0]!.id, answer: 'just answered' })
   expect(saved.map(b => b.id)).not.toContain(rows[1]!.id)
 })
+
+it('手动标题随已完成问答缓存保存和恢复，非法标题不进入内存状态', () => {
+  const cache = tab()
+  const titled = { ...current, title: '自定义旁问标题' }
+  saveCompletedBubbles(cache, [titled])
+  expect(loadCompletedBubbles(cache)).toEqual([titled])
+  const restored = new BubbleStore({ run: vi.fn(), close: vi.fn() }, undefined, loadCompletedBubbles(cache))
+  expect(restored.getSnapshot()[0]?.title).toBe('自定义旁问标题')
+  restored.rename(current.id, '新标题')
+  expect(restored.getSnapshot()[0]?.title).toBe('新标题')
+  restored.rename(current.id, '   ')
+  expect(restored.getSnapshot()[0]?.title).toBeUndefined()
+  const row = { id: current.id, sessionId: 'parent-A', title: 123, turns: [first] }
+  expect(loadCompletedBubbles(tab(JSON.stringify([row])))).toEqual([])
+})

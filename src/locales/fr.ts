@@ -12,6 +12,7 @@ export const fr: Record<keyof typeof zh, string> = {
   "action.followUp": "Poser une question de suivi",
   "action.insertAnswer": "Coller le fil dans la conversation principale",
   "action.insertedAnswer": "Collé dans le brouillon",
+  "action.renameTitle": "Renommer la question secondaire",
   "action.retryClose": "Réessayer la fermeture",
   "action.retryStop": "Réessayer d’arrêter la réponse",
   "action.stop": "Arrêter la réponse",

@@ -1,8 +1,9 @@
 import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Check, ChevronDown, ChevronUp, ClipboardPaste, Copy, LoaderCircle, MessageCircle, Square, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp, ClipboardPaste, Copy, LoaderCircle, MessageCircle, Pencil, Square, X } from 'lucide-react'
 import { MAX_QUESTION_LENGTH } from '../limits'
 import { AnswerMarkdown } from './answer-markdown'
-import { completedTurns, type Bubble, type BubbleStore } from './bubbles'
+import { completedTurns, MAX_BUBBLE_TITLE_LENGTH, type Bubble, type BubbleStore } from './bubbles'
+import { loadDockView, saveDockView, tabStorage, type DockViewMemory } from './bubble-cache'
 import type { BtwTranslate } from '../locales'
 
 type InsertTranscript = (text: string) => void
@@ -154,7 +155,7 @@ function containEnter(event: React.KeyboardEvent<HTMLElement>): void {
   if (event.key === 'Enter') event.stopPropagation()
 }
 
-export function BubbleView({ item, close, stop, t, collapsed, onToggleCollapse, onFollowUp, onInsert, drafts }: {
+export function BubbleView({ item, close, stop, t, collapsed, onToggleCollapse, onFollowUp, onInsert, onRename, drafts }: {
   item: Bubble
   close: () => void
   stop?: () => void
@@ -163,10 +164,17 @@ export function BubbleView({ item, close, stop, t, collapsed, onToggleCollapse, 
   onToggleCollapse: () => void
   onFollowUp?: FollowUp
   onInsert?: InsertTranscript
+  onRename?: (title: string | undefined) => void
   drafts?: DraftStore
 }): React.JSX.Element {
   const [actionError, setActionError] = useState('')
   const [restoringTurn, setRestoringTurn] = useState<number>()
+  const [editingTitle, setEditingTitle] = useState(false)
+  const [titleDraft, setTitleDraft] = useState('')
+  const titleInput = useRef<HTMLInputElement>(null)
+  const editingTitleRef = useRef(false)
+  const titleComposing = useRef(false)
+  const titleCompositionEnd = useRef(-Infinity)
   const transcript = useRef<HTMLDivElement>(null)
   const currentTurn = useRef<HTMLDivElement>(null)
   const following = useRef(true)
@@ -183,6 +191,32 @@ export function BubbleView({ item, close, stop, t, collapsed, onToggleCollapse, 
       transcript.current.scrollTop = currentTurn.current.offsetTop
     }
   }, [collapsed, history.length, item.question, item.phase])
+  useLayoutEffect(() => {
+    if (!editingTitle) return
+    const field = titleInput.current
+    if (field) {
+      field.focus({ preventScroll: true })
+      field.select()
+    }
+  }, [editingTitle])
+
+  const defaultTitle = collapsed ? item.question : (history[0]?.question ?? item.question)
+  const shownTitle = item.title ?? defaultTitle
+  const startTitleEdit = () => {
+    if (!onRename) return
+    editingTitleRef.current = true
+    titleComposing.current = false
+    titleCompositionEnd.current = -Infinity
+    setTitleDraft(shownTitle)
+    setEditingTitle(true)
+  }
+  const finishTitleEdit = (commit: boolean) => {
+    if (!editingTitleRef.current) return
+    editingTitleRef.current = false
+    const next = titleDraft.trim().slice(0, MAX_BUBBLE_TITLE_LENGTH)
+    if (commit && onRename) onRename(next || undefined)
+    setEditingTitle(false)
+  }
 
   const isStop = item.phase === 'answering' || item.stopping
   const stopOrCloseTitle = item.closeFailed
@@ -199,10 +233,49 @@ export function BubbleView({ item, close, stop, t, collapsed, onToggleCollapse, 
   return <article className="btw-bubble" data-btw-phase={item.phase} aria-label={t('bubble.label')} onKeyDown={containEnter} onKeyUp={containEnter}>
     <div className="btw-header">
       <span className="btw-symbol"><MessageCircle size={16} /></span>
-      <span className="btw-question">{collapsed ? item.question : (history[0]?.question ?? item.question)}</span>
+      {editingTitle
+        ? <input
+          ref={titleInput}
+          className="btw-title-input"
+          value={titleDraft}
+          maxLength={MAX_BUBBLE_TITLE_LENGTH}
+          aria-label={t('action.renameTitle')}
+          title={t('action.renameTitle')}
+          onChange={event => { setTitleDraft(event.target.value) }}
+          onBlur={() => { finishTitleEdit(true) }}
+          onCompositionStart={() => { titleComposing.current = true }}
+          onCompositionEnd={() => {
+            titleComposing.current = false
+            titleCompositionEnd.current = performance.now()
+          }}
+          onKeyDown={event => {
+            event.stopPropagation()
+            if (event.key === 'Enter') {
+              if (titleComposing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
+                || performance.now() - titleCompositionEnd.current <= IME_ENTER_GRACE_MS) return
+              event.preventDefault()
+              if (!event.repeat) finishTitleEdit(true)
+            } else if (event.key === 'Escape') {
+              if (titleComposing.current || event.nativeEvent.isComposing) return
+              event.preventDefault()
+              finishTitleEdit(false)
+            }
+          }}
+        />
+        : <span
+          className="btw-question"
+          data-btw-editable={onRename ? 'true' : undefined}
+          title={onRename ? t('action.renameTitle') : undefined}
+          onDoubleClick={onRename ? startTitleEdit : undefined}
+        >{shownTitle}</span>}
       <div className="btw-actions">
         {onInsert && <InsertTranscriptButton item={item} t={t} onInsert={onInsert} onError={setActionError} />}
         {collapsed && !item.stopping && item.answer && <CopyAnswerButton key={history.length} answer={item.answer} t={t} onError={setActionError} />}
+        {onRename && !editingTitle && (
+          <button type="button" title={t('action.renameTitle')} aria-label={t('action.renameTitle')} onClick={startTitleEdit}>
+            <Pencil size={15} />
+          </button>
+        )}
         <button type="button" title={t(collapsed ? 'action.expand' : 'action.collapse')} aria-label={t(collapsed ? 'action.expand' : 'action.collapse')} aria-expanded={!collapsed} onClick={onToggleCollapse}>{collapsed ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</button>
         <button
           type="button"
@@ -236,15 +309,23 @@ export function BubbleView({ item, close, stop, t, collapsed, onToggleCollapse, 
   </article>
 }
 
-export function BubbleDock({ store, sessionId, t, onInsert, allowFollowUp = true }: {
+export function BubbleDock({ store, sessionId, t, onInsert, allowFollowUp = true, layout = 'dock', emptyContent }: {
   store: BubbleStore; sessionId: string; t: BtwTranslate; onInsert?: InsertTranscript; allowFollowUp?: boolean
-}): React.JSX.Element | null {
+  layout?: 'dock' | 'panel'; emptyContent?: React.ReactNode
+}): React.ReactNode {
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
   const items = snapshot.filter(item => item.sessionId === sessionId)
   const latestId = items.at(-1)?.id
 
   // 手动覆盖状态：记录用户手动指定的展开 id（或 null 全部收起），同时记录设置该偏好时见到的气泡集合
-  const [manual, setManual] = useState<{ id: string | null; knownIds: readonly string[] } | undefined>()
+  const storage = useMemo(() => tabStorage(), [])
+  const persisted = useMemo(() => loadDockView(storage, sessionId), [storage, sessionId])
+  const [manualOverride, setManualOverride] = useState<{ sessionId: string; value: DockViewMemory } | undefined>()
+  const manual: DockViewMemory | undefined = manualOverride?.sessionId === sessionId ? manualOverride.value : persisted
+  const setManual = (value: DockViewMemory) => {
+    setManualOverride({ sessionId, value })
+    saveDockView(storage, sessionId, value)
+  }
 
   // 仅当新气泡产生时（当前列表出现以往未见的新 id），才抢走展开焦点；单纯删除气泡不重置用户的手动偏好
   const hasNewlyAddedBubble = manual !== undefined && items.some(item => !manual.knownIds.includes(item.id))
@@ -258,8 +339,8 @@ export function BubbleDock({ store, sessionId, t, onInsert, allowFollowUp = true
     ? latestId
     : (manual.id === null ? null : (isPinnedValid ? manual.id : latestId))
 
-  if (!items.length) return null
-  return <div className="btw-dock">
+  if (!items.length) return emptyContent ?? null
+  return <div className={layout === 'panel' ? 'btw-dock btw-dock-panel' : 'btw-dock'}>
     {items.map(item => (
       <BubbleView
         key={item.id}
@@ -268,6 +349,7 @@ export function BubbleDock({ store, sessionId, t, onInsert, allowFollowUp = true
         drafts={store}
         onInsert={onInsert}
         onFollowUp={allowFollowUp ? question => store.followUp(item.id, question) : undefined}
+        onRename={title => store.rename(item.id, title)}
         collapsed={item.id !== effectiveExpandedId}
         onToggleCollapse={() => {
           if (item.id === effectiveExpandedId) setManual({ id: null, knownIds: currentIds })

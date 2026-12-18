@@ -12,6 +12,7 @@ export const en: Record<keyof typeof zh, string> = {
   "action.followUp": "Follow up",
   "action.insertAnswer": "Paste thread into main chat",
   "action.insertedAnswer": "Pasted into draft",
+  "action.renameTitle": "Rename side question",
   "action.retryClose": "Retry closing",
   "action.retryStop": "Retry stopping",
   "action.stop": "Stop answering",

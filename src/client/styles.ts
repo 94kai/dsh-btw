@@ -18,10 +18,18 @@ export const CSS = `
 .btw-selection-modal .btw-reference{padding:0}
 .btw-reference-tag{display:inline-flex;align-items:center;font-size:11px;font-weight:500;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-interactive-bg-hover);padding:1px 6px;border-radius:4px;border:1px solid var(--dsw-alias-border-l3);margin-right:4px}
 .btw-dock{display:flex;flex:none;flex-direction:column;gap:6px;width:calc(100% - var(--dsh-composer-side-clearance,0px) - var(--dsh-composer-side-clearance,0px) - var(--dsh-composer-dock-inset,0px) - var(--dsh-composer-dock-inset,0px) - var(--dsh-composer-dock-inset,0px) - var(--dsh-composer-dock-inset,0px));max-width:calc(var(--dsh-composer-card-max-width,100%) - var(--dsh-composer-dock-inset,0px) - var(--dsh-composer-dock-inset,0px) - var(--dsh-composer-dock-inset,0px) - var(--dsh-composer-dock-inset,0px));margin:0 auto;max-height:440px;overflow:auto;padding:2px 0 6px;box-sizing:border-box;letter-spacing:0}
+.btw-sidebar-panel{display:flex;flex-direction:column;min-height:0;height:100%;box-sizing:border-box;overflow:auto;padding:12px}
+.btw-dock-panel{flex:1 1 auto;width:100%;max-width:none;max-height:none;margin:0;padding:0;overflow:visible;gap:8px}
+.btw-dock-panel .btw-transcript{max-height:min(52vh,520px)}
+.btw-empty{margin:0;padding:24px 12px;text-align:center;font-size:13px;line-height:1.6;color:var(--dsw-alias-label-secondary)}
+.btw-panel-title{display:inline-flex;align-items:center;gap:5px;min-width:0;white-space:nowrap}
 .btw-bubble{background:var(--dsw-specific-menu);backdrop-filter:var(--dsw-menu-backdrop-filter);box-shadow:inset 0 0 0 .5px var(--dsw-elevation-stroke-color),var(--dsw-elevation-panel);--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);--dsh-scrollbar-thumb:var(--dsw-alias-scrollbar-bg-l2);--dsh-scrollbar-thumb-hover:var(--dsw-alias-scrollbar-hover-l2);border:0;border-radius:var(--dsw-radius-lg,12px);color:var(--dsw-alias-label-primary);min-width:0;flex-shrink:0;font-size:13px;line-height:1.6;font-family:var(--dsw-font-family,inherit);letter-spacing:0;overflow:hidden}
 .btw-header{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;padding:4px 8px 4px 12px;min-height:36px;box-sizing:border-box}
 .btw-symbol{display:flex;align-items:center;color:var(--dsw-alias-label-tertiary);height:28px;flex-shrink:0}
 .btw-question{flex:1 1 7em;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;font-weight:500;line-height:24px;max-height:72px;overflow:auto}
+.btw-question[data-btw-editable=true]{cursor:text}
+.btw-title-input{flex:1 1 7em;min-width:0;box-sizing:border-box;height:28px;margin:0;padding:2px 6px;border:1px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-sm,6px);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;font-weight:500;line-height:24px;outline:none}
+.btw-title-input:focus{border-color:var(--dsw-alias-state-business-primary);box-shadow:0 0 0 1px var(--dsw-alias-state-business-primary)}
 .btw-actions{display:flex;align-items:center;gap:10px;flex-shrink:0}
 .btw-header > .btw-actions{min-width:0;max-width:100%;margin-inline-start:auto}
 .btw-actions button{display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:999px;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;flex:none;transition:background-color 120ms ease,color 120ms ease}

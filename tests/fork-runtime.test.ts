@@ -15,6 +15,7 @@ import * as sourcePlugin from '../src/index'
 import { translate } from '../src/locales'
 import { CLOSE_COMMAND, RUN_COMMAND } from '../src/shared'
 import { setupHostSession, setupHostTools } from './host-tools-fixture'
+import { CONTEXT_INCLUSIVE_FORK_PROVIDER } from '../src/server/inflight-seed'
 
 // 仅模型输出可控；AgentLoop、fork、命令、工具限制和生命周期均使用真实宿主。
 class AnswerAdapter extends LlmAdapter {
@@ -45,6 +46,49 @@ class MemoryWorkingDirectory extends Service {
   get(session: { header: { cwd?: string } }) { return session.header.cwd }
   async ensure(agent: { session: { header: { cwd?: string } } }) { return agent.session.header.cwd ?? process.cwd() }
   async set(_agent: unknown, path: string) { return path }
+}
+
+// Minimal in-memory persistence so parent-delivered children pass the host's
+// persistence requirement without loading a real storage backend.
+function memoryPersistence() {
+  const sessions = new Map<string, { header: any; inheritedEventCount: number; events: any[] }>()
+  const handle = (id: string, access: 'read' | 'write') => {
+    const stored = sessions.get(id)!
+    return {
+      id, access,
+      header: stored.header,
+      inheritedEventCount: stored.inheritedEventCount,
+      async read(offset = 0, length?: number) {
+        const end = length === undefined ? undefined : offset + length
+        return { eventState: 'detached' as const, events: structuredClone(stored.events.slice(offset, end)) }
+      },
+      async append(events: readonly any[]) { stored.events.push(...structuredClone(events)) },
+      async flush() {},
+      async close() {},
+      async [Symbol.asyncDispose]() {},
+    }
+  }
+  return {
+    async create(header: any, options: any = {}) {
+      if (sessions.has(header.id)) throw new Error('session already exists')
+      sessions.set(header.id, {
+        header: structuredClone(header),
+        inheritedEventCount: options.inheritedEventCount ?? 0,
+        events: structuredClone(options.parentSource?.events ?? []),
+      })
+      return handle(header.id, 'write')
+    },
+    async open(id: string, access: 'read' | 'write') {
+      if (!sessions.has(id)) throw new Error(`session ${id} not found`)
+      return handle(id, access)
+    },
+    async stat(id: string) {
+      const stored = sessions.get(id)
+      return stored === undefined ? undefined : { header: stored.header, revision: '1' }
+    },
+    async list() { return [...sessions.values()].map(stored => ({ header: stored.header, revision: '1' })) },
+    async flush() {},
+  }
 }
 
 it('真实 fork 继承已完成上下文、独立回答并可取消，主任务保持可用', async () => {
@@ -100,6 +144,72 @@ it('真实 fork 继承已完成上下文、独立回答并可取消，主任务�
     parent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '继续主任务' }] }))
     await parent.whenIdle()
     expect(adapter.requests).toHaveLength(4)
+  } finally { await ctx.fiber.dispose() }
+}, 15_000)
+
+it('宿主直接重启旁问子代理继续对话时，不把结果回发主会话且仍遵守旁问规则', async () => {
+  const ctx = new Context()
+  try {
+    new MemoryWorkingDirectory(ctx)
+    await setupHostSession(ctx as any)
+    for (const service of [LlmRuntime, SessionProjectionRegistry, SystemPrompt, ToolRuntime, AgentRegistry, CommandRuntime]) await ctx.plugin(service).await()
+    await setupHostTools(ctx as any)
+    await ctx.plugin(AgentLoop).await()
+    await ctx.plugin(SubagentRuntime).await()
+    await ctx.plugin(Fork, { providerName: 'fork' }).await()
+    ctx.provide('sessionPersistence', memoryPersistence() as any)
+    const adapter = new AnswerAdapter()
+    ctx.llm.registerAdapter(['test'], adapter)
+    const parent = await ctx.agentLoop.create(SessionId('btw-ui-parent'), { provider: 'test', model: 'test' }, { cwd: process.cwd() })
+    parent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: '主任务背景' }] }))
+    await parent.whenIdle()
+    const plugin = ctx.plugin(sourcePlugin)
+    await plugin.await()
+    const baseline = JSON.stringify(parent.session.deriveMessages())
+    const subagents = ctx.subagents as any
+
+    const start = async (provider: string, label: string) => {
+      const activation = await subagents.startActivation({
+        provider,
+        label,
+        parent,
+        prompt: [{ type: 'text', text: '在子智能体里继续追问' }],
+        signal: new AbortController().signal,
+        // Simulates the host's default cold restoration for a child continued from the UI.
+        delivery: 'parent',
+      })
+      const resident = subagents.manager.resident.get(activation.childId)
+      expect(resident.delivery).toBe('caller')
+      await activation.result
+      const childRequest = adapter.requests.find(request => JSON.stringify(request.messages).includes('在子智能体里继续追问'))
+      expect(JSON.stringify(childRequest?.messages)).toContain(translate()('agent.bubblePolicy'))
+      // Settlement would be queued into the idle parent before activation.result resolves.
+      expect(parent.inbox.nextTurn).toHaveLength(0)
+      expect(parent.inbox.nextStep).toHaveLength(0)
+      expect(JSON.stringify(parent.session.deriveMessages())).toBe(baseline)
+      await activation.dispose()
+    }
+
+    await start(CONTEXT_INCLUSIVE_FORK_PROVIDER, '旁问专家')
+    await start('fork', 'Side Question Expert')
+    const requestsBeforeOrdinary = adapter.requests.length
+    const ordinary = await subagents.startActivation({
+      provider: 'fork',
+      name: 'worker',
+      label: 'worker',
+      parent,
+      prompt: [{ type: 'text', text: '普通子任务' }],
+      signal: new AbortController().signal,
+      delivery: 'parent',
+    })
+    expect(subagents.manager.resident.get(ordinary.childId).delivery).toBe('parent')
+    await ordinary.result
+    await expect.poll(() => adapter.requests.length).toBeGreaterThan(requestsBeforeOrdinary)
+    await parent.whenIdle()
+    expect(adapter.requests.length).toBeGreaterThan(requestsBeforeOrdinary)
+    expect(JSON.stringify(parent.session.deriveMessages())).toContain('Background subagent worker')
+    await ordinary.dispose()
+    await plugin.dispose()
   } finally { await ctx.fiber.dispose() }
 }, 15_000)
 

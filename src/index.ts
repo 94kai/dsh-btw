@@ -16,6 +16,7 @@ import { translate, type BtwTranslate } from './locales'
 import { hideInternalCommands } from './server/command-visibility'
 import { CONTEXT_INCLUSIVE_FORK_PROVIDER, OPEN_TURN_DIGEST_HEADING, buildOpenTurnDigest, createContextInclusiveForkProvider } from './server/inflight-seed'
 import { resumePrivateChild } from './server/private-resume'
+import { isBtwSideChild } from './server/side-child'
 
 export const name = 'michengai-btw'
 export const inject = ['commands', 'subagents', 'tools']
@@ -120,6 +121,27 @@ export function apply(ctx: Context, config?: unknown): void {
     childEffects.delete(agent)
     await release?.()
   }
+  // A BTW child can also be opened from the host's subagent list and continued
+  // there. The host restores those cold children with its default `parent`
+  // delivery, which posts the final answer back into the main conversation.
+  // Keep BTW children caller-delivered and armed even when the host resumes them
+  // directly, so only the explicit "paste into main chat" action brings text back.
+  ctx.on('subagent/start', info => {
+    const runtime = ctx.subagents as unknown as {
+      manager?: { resident?: { get?(id: string): unknown } }
+    }
+    const activation = runtime.manager?.resident?.get?.(info.id) as {
+      kind?: string
+      provider?: string
+      delivery?: string
+      handle?: { agent?: GuardedAgent }
+    } | undefined
+    if (!activation || activation.kind !== 'local') return
+    const agent = activation.handle?.agent
+    if (!isBtwSideChild(activation.provider ?? info.provider, agent)) return
+    if (activation.delivery !== 'caller') activation.delivery = 'caller'
+    if (agent && !childEffects.has(agent)) arm(agent, translate())
+  })
   const stopWatch = ctx.on('session/event', (session, event) => protection.recognize(session, event))
   const activeLabels = new Map<string, number>()
   const retainLabel = (l: string) => {

@@ -10,6 +10,7 @@ export const zh = {
   "action.followUp": "追问",
   "action.insertAnswer": "贴到主会话",
   "action.insertedAnswer": "已贴到草稿",
+  "action.renameTitle": "重命名旁问",
   "action.retryClose": "重试关闭",
   "action.retryStop": "重试停止",
   "action.stop": "停止回答",

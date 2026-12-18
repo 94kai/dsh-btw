@@ -9,6 +9,7 @@ export declare const zh: {
     readonly "action.followUp": "追问";
     readonly "action.insertAnswer": "贴到主会话";
     readonly "action.insertedAnswer": "已贴到草稿";
+    readonly "action.renameTitle": "重命名旁问";
     readonly "action.retryClose": "重试关闭";
     readonly "action.retryStop": "重试停止";
     readonly "action.stop": "停止回答";

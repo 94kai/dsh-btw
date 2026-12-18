@@ -48,6 +48,28 @@ type LiveCommandUi = {
   execute?: (session: unknown, line: string, attachments?: unknown) => unknown
 }
 
+type RightSidebarFace = {
+  openTabIn?(sessionId: string, kind: string, options?: unknown): void
+  openTab?(kind: string, options?: unknown): void
+}
+
+type RightSidebarTabRegistry = {
+  register(definition: {
+    id: string
+    kind: string
+    multiple?: boolean
+    priority?: 'extension' | 'builtin' | 'fallback'
+    title: (address: string) => string
+    guide?: Array<{
+      id: string
+      order: number
+      title: () => string
+      description?: () => string
+      icon?: unknown
+    }>
+  }): () => void
+}
+
 /** 官方认领闭包在 commandUi 上；改 remote.commands 拦不到真实提交。 */
 function attachOfficialBtw(commandUi: unknown, claim: (sessionId: string) => PickOutcome, t: BtwTranslate, isSubagent: (sessionId: string) => boolean): () => void {
   const live = commandUi as LiveCommandUi | undefined
@@ -241,6 +263,23 @@ export function apply(ctx: Context): void {
   }, t, loadCompletedBubbles(cache))
   const quoteStore = new QuoteStore()
 
+  // 右栏是宿主提供的可扩展侧栏；没有该服务的旧宿主继续使用输入框上方的 dock。
+  const panelState = { ready: false }
+  const setPanelReady = (ready: boolean) => {
+    panelState.ready = ready
+  }
+  if (ctx.get('sidebarRight') && ctx.get('sidebarRightTabs')) setPanelReady(true)
+  const onInsertFor = (id: string) => {
+    const session = isSubagent(id) ? undefined : sessions.scope(id as SessionId)
+    const input = session && ctx.conversation.input.for(session)
+    const binding = session && sessions.binding?.(id as SessionId)
+    return input && binding ? (transcript: string) => {
+      appendTranscriptToDraft(input, transcript, text => ctx.conversation.input.requestDraftInitialization(binding, {
+        prompt: text, whenDraftExists: 'append',
+      }), t)
+    } : undefined
+  }
+
   const claim = (sessionId: SessionId): PickOutcome => ({ claim: {
     name: 'btw', token: '/btw ', get hint() { return t('command.hint') },
     submit: async (args, _actx, attachments) => {
@@ -252,6 +291,84 @@ export function apply(ctx: Context): void {
       } catch (error) { return { kind: 'error', text: error instanceof Error ? error.message : String(error) } }
     },
   } })
+
+  const BTW_PANEL_ID = '@michengai/dsh-btw'
+  const BTW_PANEL_KIND = 'btw'
+
+  function SidebarPanel(props: { sessionId: string; t: BtwTranslate }): React.JSX.Element {
+    const id = props.sessionId
+    const main = !isSubagent(id)
+    return <div className="btw-sidebar-panel">
+      <BubbleDock
+        store={store}
+        sessionId={id}
+        t={props.t}
+        allowFollowUp={main}
+        onInsert={main ? onInsertFor(id) : undefined}
+        layout="panel"
+        emptyContent={<p className="btw-empty">{props.t('command.hint')}</p>}
+      />
+    </div>
+  }
+
+  function SidebarPanelTitle(props: { t: BtwTranslate }): React.JSX.Element {
+    return <span className="btw-panel-title">
+      <MessageCircle size={14} aria-hidden="true" />
+      <span>{props.t('command.label')}</span>
+    </span>
+  }
+
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['sidebarRight', 'sidebarRightTabs'], scope => {
+      const sidebarRight = scope.get('sidebarRight') as RightSidebarFace | undefined
+      const tabs = scope.get('sidebarRightTabs') as RightSidebarTabRegistry | undefined
+      if (!sidebarRight || !tabs) return
+      setPanelReady(true)
+      scope.effect(() => () => { setPanelReady(false) }, 'michengai-btw: sidebar availability')
+      scope.effect(() => tabs.register({
+        id: BTW_PANEL_ID,
+        kind: BTW_PANEL_KIND,
+        priority: 'extension',
+        title: () => t('command.label'),
+        guide: [{
+          id: 'btw',
+          order: 35,
+          title: () => t('command.label'),
+          description: () => t('command.description'),
+          icon: MessageCircle as unknown,
+        }],
+      }), 'michengai-btw: sidebar tab type')
+      const looseSlots = slots as unknown as {
+        inject(name: string, callback: () => () => void): () => void
+        register(options: { name: string; key: string; locale: string }, component: unknown): () => void
+      }
+      scope.effect(() => looseSlots.inject('sidebar.right.pane.tab', () => looseSlots.register({
+        name: 'sidebar.right.pane.tab',
+        key: BTW_PANEL_ID,
+        locale: NS,
+      }, SidebarPanel)), 'michengai-btw: sidebar panel')
+      scope.effect(() => looseSlots.inject('sidebar.right.pane.tab.title', () => looseSlots.register({
+        name: 'sidebar.right.pane.tab.title',
+        key: BTW_PANEL_ID,
+        locale: NS,
+      }, SidebarPanelTitle)), 'michengai-btw: sidebar panel title')
+      const openPanel = (sessionId: string) => {
+        try {
+          if (typeof sidebarRight.openTabIn === 'function') sidebarRight.openTabIn(sessionId, BTW_PANEL_KIND)
+          else sidebarRight.openTab?.(BTW_PANEL_KIND)
+        } catch { /* panel cannot open in this layout; the dock fallback still works on the next render */ }
+      }
+      let known = new Set(store.getSnapshot().map(item => item.id))
+      scope.effect(() => store.subscribe(() => {
+        const snapshot = store.getSnapshot()
+        const next = new Set(snapshot.map(item => item.id))
+        for (const item of snapshot) {
+          if (!known.has(item.id) && item.phase === 'answering') openPanel(item.sessionId)
+        }
+        known = next
+      }), 'michengai-btw: open sidebar on new bubble')
+    })
+  }
   const registerTriggerSource = (inputTriggers: unknown) => {
     const it = inputTriggers as { registerSource?: (src: unknown) => () => void } | undefined
     if (it && typeof it.registerSource === 'function') {
@@ -409,7 +526,7 @@ export function apply(ctx: Context): void {
             registerShortcutOpen={registerShortcutOpen}
           />
         )}
-        <BubbleDock store={store} sessionId={id} t={props.t} allowFollowUp={isMain} onInsert={onInsert} />
+        {!panelState.ready && <BubbleDock store={store} sessionId={id} t={props.t} allowFollowUp={isMain} onInsert={onInsert} />}
       </>
     )
   }

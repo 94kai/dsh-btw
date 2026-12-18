@@ -3,6 +3,7 @@ import { translate, type BtwTranslate } from '../locales'
 
 export const MAX_BUBBLES_PER_SESSION = 20
 export const MAX_THREAD_TURNS = 50
+export const MAX_BUBBLE_TITLE_LENGTH = 120
 const MAX_THREAD_LENGTH = 1_000_000
 const MAX_IN_FLIGHT = 8
 const CLEANUP_WAIT_MS = 5_000
@@ -20,6 +21,8 @@ export interface Bubble {
   /** 窗口标识跨轮稳定，不是追问的传输标识。 */
   id: string
   sessionId: string
+  /** 用户手动设置的窗口标题；缺省时显示问题文本。 */
+  title?: string
   question: string
   reference?: string
   /** 仅此窗、当前轮之前已成功的问答原文。当前轮在 question / answer 中。 */
@@ -98,6 +101,21 @@ export class BubbleStore {
   setDraft = (id: string, text: string | undefined): void => {
     if (text === undefined) this.drafts.delete(id)
     else if (!this.disposed && this.snapshot.some(item => item.id === id)) this.drafts.set(id, text)
+  }
+
+  /** 只改窗口标题，不影响问答、历史或远端线程。 */
+  rename(id: string, title: string | undefined): void {
+    const item = this.snapshot.find(bubble => bubble.id === id)
+    if (!item) return
+    const normalized = title === undefined ? undefined : title.trim().slice(0, MAX_BUBBLE_TITLE_LENGTH) || undefined
+    if (normalized === item.title) return
+    this.publish(this.snapshot.map(bubble => {
+      if (bubble.id !== id) return bubble
+      const next = { ...bubble }
+      if (normalized === undefined) delete next.title
+      else next.title = normalized
+      return next
+    }))
   }
 
   private validateQuestion(question: string): void {

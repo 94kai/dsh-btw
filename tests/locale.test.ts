@@ -34,7 +34,7 @@ describe('全量 8 门官方语言支持与一致性断言', () => {
     pt,
   }
 
-  const expectedKeyCount = 107
+  const expectedKeyCount = 108
   const zhKeys = Object.keys(zh).sort()
 
   it(`中文基线字典恰好包含 ${expectedKeyCount} 个键`, () => {

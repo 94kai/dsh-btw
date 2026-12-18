@@ -154,6 +154,76 @@ it('BubbleDock 真实生命周期：新气泡自动展开老气泡折叠、手�
   expect(container.querySelectorAll('.btw-actions button[aria-expanded="true"]')).toHaveLength(0)
 })
 
+it('BubbleDock 记住每个会话上次的展开/收起选择，重新进入时不再自动弹开', async () => {
+  sessionStorage.removeItem('michengai.btw:view:v1')
+  const t = translate('en')
+  const store = new BubbleStore({
+    run: vi.fn(async () => ({ kind: 'success' as const, text: '回答' })),
+    close: vi.fn(async () => ({ kind: 'success' as const, text: '' })),
+  }, t)
+  const sessionId = 'session-persist-state'
+  const show = async () => {
+    await act(async () => root.render(React.createElement(BubbleDock, { store, sessionId, t })))
+  }
+  await show()
+  await act(async () => { await store.ask(sessionId, '问题1') })
+  const collapse = container.querySelector<HTMLButtonElement>('.btw-bubble button[aria-expanded="true"]')
+  expect(collapse).not.toBeNull()
+  await act(async () => collapse!.click())
+  expect(container.querySelectorAll('.btw-answer')).toHaveLength(0)
+
+  await act(async () => root.render(null))
+  await show()
+  expect(container.querySelectorAll('.btw-bubble')).toHaveLength(1)
+  expect(container.querySelectorAll('.btw-answer')).toHaveLength(0)
+
+  const expand = container.querySelector<HTMLButtonElement>('.btw-bubble button[aria-expanded="false"]')
+  await act(async () => expand!.click())
+  await act(async () => root.render(null))
+  await show()
+  expect(container.querySelector('.btw-answer')).not.toBeNull()
+  await act(async () => { await store.dispose() })
+})
+
+it('旁问标题可手动重命名，折叠/展开后保留，并可用 Esc 取消', async () => {
+  const t = translate('en')
+  const store = new BubbleStore({
+    run: vi.fn(async () => ({ kind: 'success' as const, text: '回答' })),
+    close: vi.fn(async () => ({ kind: 'success' as const, text: '' })),
+  }, t)
+  const sessionId = 'session-rename-title'
+  await store.ask(sessionId, '一个很长的问题原文')
+  await act(async () => root.render(React.createElement(BubbleDock, { store, sessionId, t })))
+
+  await click(t('action.renameTitle'))
+  const field = container.querySelector<HTMLInputElement>('.btw-title-input')!
+  expect(field.value).toBe('一个很长的问题原文')
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '我的自定义标题')
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await act(async () => { enter(field) })
+  expect(container.querySelector('.btw-title-input')).toBeNull()
+  expect(container.querySelector('.btw-question')?.textContent).toBe('我的自定义标题')
+  expect(store.getSnapshot()[0]?.title).toBe('我的自定义标题')
+
+  const collapse = container.querySelector<HTMLButtonElement>('.btw-bubble button[aria-expanded="true"]')!
+  await act(async () => collapse.click())
+  expect(container.querySelector('.btw-question')?.textContent).toBe('我的自定义标题')
+
+  const title = container.querySelector<HTMLElement>('.btw-question')!
+  await act(async () => title.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
+  const second = container.querySelector<HTMLInputElement>('.btw-title-input')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(second, '改到一半取消')
+    second.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await act(async () => { second.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' })) })
+  expect(container.querySelector('.btw-question')?.textContent).toBe('我的自定义标题')
+  expect(store.getSnapshot()[0]?.title).toBe('我的自定义标题')
+  await act(async () => { await store.dispose() })
+})
+
 it('复制失败显示可恢复错误，重试成功清除提示', async () => {
   const writeText = vi.fn().mockRejectedValueOnce(new Error('权限不足')).mockResolvedValueOnce(undefined)
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })

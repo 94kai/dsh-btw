@@ -2,10 +2,13 @@ import { type SideResult, type SideTurn } from '../shared';
 import { type BtwTranslate } from '../locales';
 export declare const MAX_BUBBLES_PER_SESSION = 20;
 export declare const MAX_THREAD_TURNS = 50;
+export declare const MAX_BUBBLE_TITLE_LENGTH = 120;
 export interface Bubble {
     /** 窗口标识跨轮稳定，不是追问的传输标识。 */
     id: string;
     sessionId: string;
+    /** 用户手动设置的窗口标题；缺省时显示问题文本。 */
+    title?: string;
     question: string;
     reference?: string;
     /** 仅此窗、当前轮之前已成功的问答原文。当前轮在 question / answer 中。 */
@@ -52,6 +55,8 @@ export declare class BubbleStore {
     subscribe: (listener: () => void) => (() => void);
     getDraft: (id: string) => string | undefined;
     setDraft: (id: string, text: string | undefined) => void;
+    /** 只改窗口标题，不影响问答、历史或远端线程。 */
+    rename(id: string, title: string | undefined): void;
     private validateQuestion;
     private checkCapacity;
     /** 返回已接收请求的标识；满额先等待旧气泡关闭，失败时拒绝且不发送新问题。 */

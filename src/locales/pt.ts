@@ -12,6 +12,7 @@ export const pt: Record<keyof typeof zh, string> = {
   "action.followUp": "Continuar perguntando",
   "action.insertAnswer": "Colar a conversa no chat principal",
   "action.insertedAnswer": "Colada no rascunho",
+  "action.renameTitle": "Renomear pergunta secundária",
   "action.retryClose": "Tentar fechar novamente",
   "action.retryStop": "Tentar parar novamente",
   "action.stop": "Parar resposta",
